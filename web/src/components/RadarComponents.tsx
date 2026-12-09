@@ -1,21 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  Check,
   CloudRain,
+  Crosshair,
+  Layers,
+  MapPin,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
   Thermometer,
   Wind,
-  Activity,
-  Play,
-  Pause,
-  Plus,
-  Minus,
   X,
-  Crosshair,
-  MapPin,
-  Check,
-  RefreshCw,
 } from 'lucide-react';
 import type {
   GeoBounds,
+  RadarFrame,
   RadarTimeline,
   SavedCity,
   SpatialGridData,
@@ -24,12 +26,18 @@ import type {
 } from '../domain/models';
 import { fetchPinPreview, fetchSpatialGrid, reverseGeocode } from '../data/api';
 import {
+  formatDecimal1,
   formatTimeInZone,
   formatWindWithUnit,
-  mapWmoWeather,
   tempToThermalColor,
   weatherIconUrl,
 } from '../domain/formatting';
+
+type BasemapStyle = 'DARK_SATELLITE' | 'DARK_GRAY' | 'TOPO';
+
+type MapTimelineStep =
+  | { kind: 'radar'; frame: RadarFrame; epochSeconds: number; isLiveRadar: boolean }
+  | { kind: 'grid'; sliceIndex: number; epochSeconds: number; isLiveRadar: false };
 
 // Web Mercator Slippy Tile math
 function lonToTileX(lon: number, z: number): number {
@@ -58,7 +66,7 @@ function getTileImage(url: string, onLoad: () => void): HTMLImageElement | null 
     if (existing.complete && existing.naturalWidth > 0) return existing;
     return null;
   }
-  if (tileImgCache.size > 400) {
+  if (tileImgCache.size > 500) {
     const firstKey = tileImgCache.keys().next().value;
     if (firstKey) tileImgCache.delete(firstKey);
   }
@@ -70,12 +78,75 @@ function getTileImage(url: string, onLoad: () => void): HTMLImageElement | null 
   return null;
 }
 
-function esriBaseUrl(z: number, x: number, y: number): string {
+function basemapTileUrl(style: BasemapStyle, z: number, x: number, y: number): string {
+  if (style === 'DARK_SATELLITE') {
+    return `https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+  }
+  if (style === 'TOPO') {
+    return `https://services.arcgisonline.com/arcgis/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`;
+  }
   return `https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${z}/${y}/${x}`;
 }
 
-function esriRefUrl(z: number, x: number, y: number): string {
+function referenceLabelTileUrl(style: BasemapStyle, z: number, x: number, y: number): string | null {
+  if (style === 'TOPO') return null;
+  if (style === 'DARK_SATELLITE') {
+    return `https://services.arcgisonline.com/arcgis/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`;
+  }
   return `https://services.arcgisonline.com/arcgis/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/${z}/${y}/${x}`;
+}
+
+function sampleGridAt(grid: SpatialGridData, sliceIdx: number, lat: number, lon: number): number | null {
+  const vals = grid.values[sliceIdx];
+  if (!vals) return null;
+  const { bounds, rows, cols } = grid;
+  const fx = ((lon - bounds.minLon) / Math.max(1e-6, bounds.maxLon - bounds.minLon)) * (cols - 1);
+  const fy = ((bounds.maxLat - lat) / Math.max(1e-6, bounds.maxLat - bounds.minLat)) * (rows - 1);
+  if (fx < 0 || fx > cols - 1 || fy < 0 || fy > rows - 1) return null;
+  const c0 = Math.floor(fx);
+  const r0 = Math.floor(fy);
+  const c1 = Math.min(cols - 1, c0 + 1);
+  const r1 = Math.min(rows - 1, r0 + 1);
+  const tx = fx - c0;
+  const ty = fy - r0;
+  const v =
+    (vals[r0 * cols + c0] * (1 - tx) + vals[r0 * cols + c1] * tx) * (1 - ty) +
+    (vals[r1 * cols + c0] * (1 - tx) + vals[r1 * cols + c1] * tx) * ty;
+  return Number.isFinite(v) ? v : null;
+}
+
+function gridValueToRgba(layer: WeatherMapLayer, v: number): [number, number, number, number] {
+  if (layer === 'PRECIPITATION') {
+    if (v < 0.08) return [0, 0, 0, 0];
+    if (v < 0.5) return [100, 210, 255, Math.round(90 + (v / 0.5) * 65)];
+    if (v < 2.0) return [56, 182, 255, 170];
+    if (v < 5.0) return [26, 108, 232, 190];
+    if (v < 10.0) return [245, 196, 0, 200];
+    if (v < 20.0) return [255, 107, 0, 210];
+    return [229, 25, 55, 220];
+  }
+  if (layer === 'TEMPERATURE') {
+    const css = tempToThermalColor(v);
+    const m = css.match(/\d+/g);
+    return m ? [Number(m[0]), Number(m[1]), Number(m[2]), 145] : [90, 200, 250, 145];
+  }
+  if (layer === 'WIND') {
+    if (v < 10) return [26, 58, 82, 95];
+    if (v < 20) return [27, 94, 122, 125];
+    if (v < 35) return [34, 184, 207, 150];
+    if (v < 55) return [56, 217, 169, 165];
+    if (v < 75) return [255, 176, 32, 185];
+    return [230, 53, 153, 200];
+  }
+  if (layer === 'AIR_QUALITY') {
+    if (v <= 20) return [76, 230, 200, 125];
+    if (v <= 40) return [163, 230, 53, 138];
+    if (v <= 60) return [250, 204, 21, 152];
+    if (v <= 80) return [251, 146, 60, 168];
+    if (v <= 100) return [239, 68, 68, 185];
+    return [147, 51, 234, 195];
+  }
+  return [0, 0, 0, 0];
 }
 
 function renderTiledMap(params: {
@@ -85,10 +156,12 @@ function renderTiledMap(params: {
   centerLat: number;
   centerLon: number;
   zoom: number;
+  basemapStyle: BasemapStyle;
   radarHost?: string;
   radarPath?: string | null;
   spatialGrid?: SpatialGridData | null;
-  spatialFrameIdx?: number;
+  spatialFrameIdx?: number | null;
+  showTempPills?: boolean;
   markerLat?: number;
   markerLon?: number;
   onTileLoaded: () => void;
@@ -100,16 +173,18 @@ function renderTiledMap(params: {
     centerLat,
     centerLon,
     zoom,
+    basemapStyle,
     radarHost,
     radarPath,
     spatialGrid,
-    spatialFrameIdx = 0,
+    spatialFrameIdx = null,
+    showTempPills = false,
     markerLat,
     markerLon,
     onTileLoaded,
   } = params;
 
-  ctx.fillStyle = '#181A1E';
+  ctx.fillStyle = '#141820';
   ctx.fillRect(0, 0, width, height);
 
   const z = Math.max(3, Math.min(13, Math.round(zoom)));
@@ -125,18 +200,23 @@ function renderTiledMap(params: {
   const minTY = Math.max(0, Math.floor(centerTY - height / (2 * tileSize)) - 1);
   const maxTY = Math.min(maxTile - 1, Math.ceil(centerTY + height / (2 * tileSize)) + 1);
 
-  // Layer 1: Esri Dark Gray Base
+  // Layer 1: Basemap tiles
+  ctx.save();
+  if (basemapStyle === 'DARK_SATELLITE') {
+    ctx.filter = 'brightness(0.58) saturate(0.72) contrast(1.08)';
+  }
   for (let ty = minTY; ty <= maxTY; ty++) {
     for (let tx = minTX; tx <= maxTX; tx++) {
       const wx = ((tx % maxTile) + maxTile) % maxTile;
       const dx = width / 2 + (tx - centerTX) * tileSize;
       const dy = height / 2 + (ty - centerTY) * tileSize;
-      const img = getTileImage(esriBaseUrl(z, wx, ty), onTileLoaded);
+      const img = getTileImage(basemapTileUrl(basemapStyle, z, wx, ty), onTileLoaded);
       if (img) ctx.drawImage(img, dx, dy, tileSize + 0.5, tileSize + 0.5);
     }
   }
+  ctx.restore();
 
-  // Layer 2A: RainViewer Precipitation Tiles (max z=7 with overzoom crop)
+  // Layer 2A: RainViewer Live Radar Tiles (clamped z <= 7 with overzoom crop)
   if (radarHost && radarPath) {
     const rz = Math.min(z, 7);
     const dz = z - rz;
@@ -167,8 +247,8 @@ function renderTiledMap(params: {
     ctx.restore();
   }
 
-  // Layer 2B: Spatial Grid Heatmap (Temperature / Wind / Air Quality)
-  if (spatialGrid && spatialGrid.values.length > 0) {
+  // Layer 2B: Open-Meteo Spatial Grid Forecast Overlay (Precipitation Forecast / Temp / Wind / AQI)
+  if (spatialGrid && spatialFrameIdx !== null && spatialGrid.values.length > 0) {
     const fIdx = Math.max(0, Math.min(spatialGrid.values.length - 1, spatialFrameIdx));
     const vals = spatialGrid.values[fIdx];
     const dirs = spatialGrid.secondaryValues?.[fIdx] ?? null;
@@ -178,38 +258,31 @@ function renderTiledMap(params: {
     const botY = height / 2 + (latToTileY(bounds.minLat, z) - centerTY) * tileSize;
     const leftX = width / 2 + (lonToTileX(bounds.minLon, z) - centerTX) * tileSize;
     const rightX = width / 2 + (lonToTileX(bounds.maxLon, z) - centerTX) * tileSize;
-
     const gw = Math.max(1, rightX - leftX);
     const gh = Math.max(1, botY - topY);
 
-    // Offscreen low-res canvas for smooth bilinear upscaling
     const off = document.createElement('canvas');
-    off.width = 72;
-    off.height = 72;
+    off.width = 84;
+    off.height = 84;
     const octx = off.getContext('2d');
     if (octx) {
-      const imgData = octx.createImageData(72, 72);
-      for (let py = 0; py < 72; py++) {
-        const fy = (py / 71) * (rows - 1);
+      const imgData = octx.createImageData(84, 84);
+      for (let py = 0; py < 84; py++) {
+        const fy = (py / 83) * (rows - 1);
         const r0 = Math.floor(fy);
         const r1 = Math.min(rows - 1, r0 + 1);
         const ty = fy - r0;
-        for (let px = 0; px < 72; px++) {
-          const fx = (px / 71) * (cols - 1);
+        for (let px = 0; px < 84; px++) {
+          const fx = (px / 83) * (cols - 1);
           const c0 = Math.floor(fx);
           const c1 = Math.min(cols - 1, c0 + 1);
           const tx = fx - c0;
-
-          const v00 = vals[r0 * cols + c0];
-          const v10 = vals[r0 * cols + c1];
-          const v01 = vals[r1 * cols + c0];
-          const v11 = vals[r1 * cols + c1];
           const v =
-            (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+            (vals[r0 * cols + c0] * (1 - tx) + vals[r0 * cols + c1] * tx) * (1 - ty) +
+            (vals[r1 * cols + c0] * (1 - tx) + vals[r1 * cols + c1] * tx) * ty;
           if (!Number.isFinite(v)) continue;
-
           const [cr, cg, cb, ca] = gridValueToRgba(layer, v);
-          const idx = (py * 72 + px) * 4;
+          const idx = (py * 84 + px) * 4;
           imgData.data[idx] = cr;
           imgData.data[idx + 1] = cg;
           imgData.data[idx + 2] = cb;
@@ -223,10 +296,10 @@ function renderTiledMap(params: {
       ctx.restore();
     }
 
-    // Wind directional arrows overlay
+    // Wind directional streamlines
     if (layer === 'WIND' && dirs) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.82)';
       ctx.lineWidth = 1.6;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -236,14 +309,13 @@ function renderTiledMap(params: {
           const x = leftX + (c / (cols - 1)) * gw;
           const y = topY + (r / (rows - 1)) * gh;
           const rad = (((dir + 180) % 360) - 90) * (Math.PI / 180);
-          const len = Math.min(20, 7 + spd * 0.25);
+          const len = Math.min(22, 8 + spd * 0.25);
           const ex = x + Math.cos(rad) * len;
           const ey = y + Math.sin(rad) * len;
           ctx.beginPath();
           ctx.moveTo(x - Math.cos(rad) * (len * 0.35), y - Math.sin(rad) * (len * 0.35));
           ctx.lineTo(ex, ey);
           ctx.stroke();
-          // Arrowhead
           ctx.beginPath();
           ctx.moveTo(ex, ey);
           ctx.lineTo(ex - Math.cos(rad - 0.5) * 5, ey - Math.sin(rad - 0.5) * 5);
@@ -256,57 +328,71 @@ function renderTiledMap(params: {
     }
   }
 
-  // Layer 3: Esri Dark Gray Reference Labels ON TOP of radar
-  for (let ty = minTY; ty <= maxTY; ty++) {
-    for (let tx = minTX; tx <= maxTX; tx++) {
-      const wx = ((tx % maxTile) + maxTile) % maxTile;
-      const dx = width / 2 + (tx - centerTX) * tileSize;
-      const dy = height / 2 + (ty - centerTY) * tileSize;
-      const img = getTileImage(esriRefUrl(z, wx, ty), onTileLoaded);
-      if (img) ctx.drawImage(img, dx, dy, tileSize + 0.5, tileSize + 0.5);
+  // Layer 3: Reference Labels ON TOP of weather layers
+  if (basemapStyle !== 'TOPO') {
+    for (let ty = minTY; ty <= maxTY; ty++) {
+      for (let tx = minTX; tx <= maxTX; tx++) {
+        const wx = ((tx % maxTile) + maxTile) % maxTile;
+        const refUrl = referenceLabelTileUrl(basemapStyle, z, wx, ty);
+        if (!refUrl) continue;
+        const img = getTileImage(refUrl, onTileLoaded);
+        if (img) {
+          const dx = width / 2 + (tx - centerTX) * tileSize;
+          const dy = height / 2 + (ty - centerTY) * tileSize;
+          ctx.drawImage(img, dx, dy, tileSize + 0.5, tileSize + 0.5);
+        }
+      }
     }
   }
 
-  // City marker dot
+  // Layer 4: Temperature Pills on Temperature Layer
+  if (showTempPills && spatialGrid && spatialFrameIdx !== null && spatialGrid.layer === 'TEMPERATURE') {
+    const vals = spatialGrid.values[Math.max(0, Math.min(spatialGrid.values.length - 1, spatialFrameIdx))];
+    const { bounds, rows, cols } = spatialGrid;
+    ctx.save();
+    ctx.font = '600 11px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let r = 1; r < rows - 1; r += 2) {
+      for (let c = 1; c < cols - 1; c += 2) {
+        const v = vals[r * cols + c];
+        if (!Number.isFinite(v)) continue;
+        const lat = bounds.maxLat - ((bounds.maxLat - bounds.minLat) * r) / (rows - 1);
+        const lon = bounds.minLon + ((bounds.maxLon - bounds.minLon) * c) / (cols - 1);
+        const px = width / 2 + (lonToTileX(lon, z) - centerTX) * tileSize;
+        const py = height / 2 + (latToTileY(lat, z) - centerTY) * tileSize;
+        if (px < 30 || px > width - 30 || py < 60 || py > height - 60) continue;
+        const text = `${Math.round(v)}°`;
+        ctx.fillStyle = 'rgba(13, 23, 41, 0.86)';
+        ctx.beginPath();
+        ctx.roundRect(px - 17, py - 10, 34, 20, 10);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(text, px, py + 0.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  // Layer 5: Pulsing City Pin Marker
   if (markerLat !== undefined && markerLon !== undefined) {
     const mx = width / 2 + (lonToTileX(markerLon, z) - centerTX) * tileSize;
     const my = height / 2 + (latToTileY(markerLat, z) - centerTY) * tileSize;
     ctx.beginPath();
     ctx.arc(mx, my, 12, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(90, 200, 250, 0.28)';
+    ctx.fillStyle = 'rgba(10, 132, 255, 0.30)';
     ctx.fill();
     ctx.beginPath();
     ctx.arc(mx, my, 5.5, 0, Math.PI * 2);
-    ctx.fillStyle = '#5AC8FA';
+    ctx.fillStyle = '#0A84FF';
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
   }
-}
-
-function gridValueToRgba(layer: WeatherMapLayer, v: number): [number, number, number, number] {
-  if (layer === 'TEMPERATURE') {
-    const css = tempToThermalColor(v);
-    const m = css.match(/\d+/g);
-    return m ? [Number(m[0]), Number(m[1]), Number(m[2]), 145] : [90, 200, 250, 145];
-  }
-  if (layer === 'WIND') {
-    if (v < 10) return [56, 189, 248, 85];
-    if (v < 25) return [52, 211, 153, 125];
-    if (v < 45) return [250, 204, 21, 155];
-    if (v < 70) return [249, 115, 22, 175];
-    return [239, 68, 68, 195];
-  }
-  if (layer === 'AIR_QUALITY') {
-    if (v <= 20) return [80, 240, 230, 120];
-    if (v <= 40) return [80, 204, 170, 135];
-    if (v <= 60) return [240, 230, 65, 150];
-    if (v <= 80) return [255, 143, 36, 165];
-    return [255, 69, 58, 185];
-  }
-  if (v <= 0.1) return [0, 0, 0, 0];
-  return [90, 200, 250, Math.min(200, Math.round(60 + v * 25))];
 }
 
 // --- Mini Radar Preview Card Canvas ---
@@ -329,10 +415,8 @@ export const MiniRadarPreview: React.FC<{
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.max(1, Math.floor(rect.width * dpr));
-    const h = Math.max(1, Math.floor(rect.height * dpr));
-    canvas.width = w;
-    canvas.height = h;
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.save();
@@ -344,6 +428,7 @@ export const MiniRadarPreview: React.FC<{
       centerLat: latitude,
       centerLon: longitude,
       zoom: 7.4,
+      basemapStyle: 'DARK_SATELLITE',
       radarHost: radarTimeline?.host,
       radarPath: latestFrame?.path ?? null,
       markerLat: latitude,
@@ -356,7 +441,7 @@ export const MiniRadarPreview: React.FC<{
   return <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />;
 };
 
-// --- Full Interactive Multi-Layer Radar Modal ---
+// --- Full Interactive Multi-Layer Radar & +24h Rain Forecast Modal ---
 export const InteractiveRadarModal: React.FC<{
   cityName: string;
   latitude: number;
@@ -372,17 +457,21 @@ export const InteractiveRadarModal: React.FC<{
   latitude,
   longitude,
   timezone,
+  windUnit,
   radarTimeline,
   initialLayer,
   onRetryRadar,
   onClose,
 }) => {
   const [layer, setLayer] = useState<WeatherMapLayer>(initialLayer);
+  const [basemap, setBasemap] = useState<BasemapStyle>('DARK_SATELLITE');
+  const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [center, setCenter] = useState({ lat: latitude, lon: longitude });
   const [zoom, setZoom] = useState(7.5);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [frameIdx, setFrameIdx] = useState(0);
-  const [spatialGrid, setSpatialGrid] = useState<SpatialGridData | null>(null);
+  const [isPlaying, setIsPlaying] = useState(initialLayer === 'PRECIPITATION');
+  const [stepIdx, setStepIdx] = useState(0);
+  const [hasScrubbed, setHasScrubbed] = useState(false);
+  const [gridsByLayer, setGridsByLayer] = useState<Partial<Record<WeatherMapLayer, SpatialGridData>>>({});
   const [loadingGrid, setLoadingGrid] = useState(false);
   const [tick, setTick] = useState(0);
 
@@ -395,32 +484,23 @@ export const InteractiveRadarModal: React.FC<{
     lon: longitude,
   });
 
-  const allRadarFrames = useMemo(
-    () => (radarTimeline ? [...radarTimeline.pastFrames, ...radarTimeline.nowcastFrames] : []),
-    [radarTimeline],
-  );
-
-  // Fetch spatial grid when layer != PRECIPITATION
+  // ALWAYS fetch Open-Meteo spatial grid for the active layer (including PRECIPITATION for +24h rain forecast!)
   useEffect(() => {
-    if (layer === 'PRECIPITATION') {
-      setSpatialGrid(null);
-      return;
-    }
+    if (gridsByLayer[layer]) return;
     let cancelled = false;
     setLoadingGrid(true);
-    const spanLat = Math.max(1.8, 14 / Math.pow(2, zoom - 5));
-    const spanLon = spanLat * 1.4;
+    const spanLat = Math.max(2.0, 14 / Math.pow(2, zoom - 5));
+    const spanLon = spanLat * 1.45;
     const bounds: GeoBounds = {
       minLat: Math.max(-80, center.lat - spanLat),
       maxLat: Math.min(80, center.lat + spanLat),
       minLon: Math.max(-179, center.lon - spanLon),
       maxLon: Math.min(179, center.lon + spanLon),
     };
-    fetchSpatialGrid(layer, bounds, 7, 7)
+    fetchSpatialGrid(layer, bounds, 8, 8)
       .then((grid) => {
-        if (!cancelled) {
-          setSpatialGrid(grid);
-          setFrameIdx(0);
+        if (!cancelled && grid) {
+          setGridsByLayer((prev) => ({ ...prev, [layer]: grid }));
         }
       })
       .finally(() => {
@@ -431,19 +511,75 @@ export const InteractiveRadarModal: React.FC<{
     };
   }, [layer, latitude, longitude]);
 
-  const totalFrames =
-    layer === 'PRECIPITATION' ? allRadarFrames.length : (spatialGrid?.timestampsEpochSeconds.length ?? 0);
+  const activeGrid = gridsByLayer[layer] ?? null;
 
-  // Playback timer
+  // Build unified continuous stitched timeline (matching Android RadarComposables.kt!)
+  const timelineSteps: MapTimelineStep[] = useMemo(() => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (layer === 'PRECIPITATION') {
+      const steps: MapTimelineStep[] = [];
+      const past = radarTimeline?.pastFrames ?? [];
+      for (const f of past) {
+        steps.push({ kind: 'radar', frame: f, epochSeconds: f.timeEpochSeconds, isLiveRadar: !f.isNowcast });
+      }
+      const lastRadarEpoch = past.length > 0 ? past[past.length - 1].timeEpochSeconds : nowSec - 1800;
+      if (activeGrid) {
+        activeGrid.timestampsEpochSeconds.forEach((ep, i) => {
+          if (ep > lastRadarEpoch + 600 && ep <= nowSec + 25 * 3600) {
+            steps.push({ kind: 'grid', sliceIndex: i, epochSeconds: ep, isLiveRadar: false });
+          }
+        });
+      }
+      return steps;
+    }
+
+    if (!activeGrid) return [];
+    const startIdx = Math.max(
+      0,
+      activeGrid.timestampsEpochSeconds.findIndex((ep) => ep >= nowSec - 1800),
+    );
+    return activeGrid.timestampsEpochSeconds
+      .slice(startIdx, startIdx + 25)
+      .map((ep, offset) => ({
+        kind: 'grid' as const,
+        sliceIndex: startIdx + offset,
+        epochSeconds: ep,
+        isLiveRadar: false as const,
+      }));
+  }, [layer, radarTimeline, activeGrid]);
+
+  // Anchor at "Ara" (last live radar frame) until user scrubs
+  const defaultAnchorIdx = useMemo(() => {
+    if (layer === 'PRECIPITATION') {
+      let lastLive = -1;
+      timelineSteps.forEach((s, i) => {
+        if (s.isLiveRadar) lastLive = i;
+      });
+      return lastLive >= 0 ? lastLive : 0;
+    }
+    return 0;
+  }, [layer, timelineSteps]);
+
   useEffect(() => {
-    if (!isPlaying || totalFrames <= 1) return;
-    const id = window.setInterval(() => {
-      setFrameIdx((prev) => (prev + 1) % totalFrames);
-    }, 650);
-    return () => window.clearInterval(id);
-  }, [isPlaying, totalFrames]);
+    setHasScrubbed(false);
+    setStepIdx(defaultAnchorIdx);
+  }, [layer]);
 
-  // Escape key closes
+  useEffect(() => {
+    if (!hasScrubbed && timelineSteps.length > 0) {
+      setStepIdx(Math.min(defaultAnchorIdx, timelineSteps.length - 1));
+    }
+  }, [defaultAnchorIdx, timelineSteps.length, hasScrubbed]);
+
+  // Playback loop
+  useEffect(() => {
+    if (!isPlaying || timelineSteps.length <= 1) return;
+    const id = window.setInterval(() => {
+      setStepIdx((prev) => (prev + 1) % timelineSteps.length);
+    }, 620);
+    return () => window.clearInterval(id);
+  }, [isPlaying, timelineSteps.length]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -452,7 +588,21 @@ export const InteractiveRadarModal: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // Render map canvas
+  const safeStepIdx = timelineSteps.length > 0 ? Math.max(0, Math.min(timelineSteps.length - 1, stepIdx)) : 0;
+  const activeStep = timelineSteps[safeStepIdx] ?? null;
+
+  // Live sampled value at city for header readout
+  const cityReadout = useMemo(() => {
+    if (!activeGrid || !activeStep || activeStep.kind !== 'grid') return null;
+    const val = sampleGridAt(activeGrid, activeStep.sliceIndex, latitude, longitude);
+    if (val === null) return null;
+    if (layer === 'TEMPERATURE') return `${Math.round(val)}°`;
+    if (layer === 'PRECIPITATION') return `${formatDecimal1(Math.max(0, val))} mm/h`;
+    if (layer === 'WIND') return formatWindWithUnit(Math.max(0, val), windUnit);
+    return `${Math.round(val)} EAQI`;
+  }, [activeGrid, activeStep, latitude, longitude, layer, windUnit]);
+
+  // Render canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -465,7 +615,6 @@ export const InteractiveRadarModal: React.FC<{
 
     ctx.save();
     ctx.scale(dpr, dpr);
-    const activeRadarFrame = layer === 'PRECIPITATION' ? allRadarFrames[frameIdx % Math.max(1, allRadarFrames.length)] : null;
     renderTiledMap({
       ctx,
       width: rect.width,
@@ -473,18 +622,21 @@ export const InteractiveRadarModal: React.FC<{
       centerLat: center.lat,
       centerLon: center.lon,
       zoom,
-      radarHost: layer === 'PRECIPITATION' ? radarTimeline?.host : undefined,
-      radarPath: activeRadarFrame?.path ?? null,
-      spatialGrid: layer !== 'PRECIPITATION' ? spatialGrid : null,
-      spatialFrameIdx: frameIdx,
+      basemapStyle: basemap,
+      radarHost: activeStep?.kind === 'radar' ? radarTimeline?.host : undefined,
+      radarPath: activeStep?.kind === 'radar' ? activeStep.frame.path : null,
+      spatialGrid: activeStep?.kind === 'grid' ? activeGrid : null,
+      spatialFrameIdx: activeStep?.kind === 'grid' ? activeStep.sliceIndex : null,
+      showTempPills: layer === 'TEMPERATURE',
       markerLat: latitude,
       markerLon: longitude,
       onTileLoaded: () => setTick((t) => t + 1),
     });
     ctx.restore();
-  }, [center, zoom, layer, frameIdx, allRadarFrames, radarTimeline, spatialGrid, latitude, longitude, tick]);
+  }, [center, zoom, basemap, layer, activeStep, radarTimeline, activeGrid, latitude, longitude, tick]);
 
   const handlePointerDown = (e: React.PointerEvent) => {
+    setLayerMenuOpen(false);
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     dragRef.current = { active: true, x: e.clientX, y: e.clientY, lat: center.lat, lon: center.lon };
   };
@@ -497,146 +649,234 @@ export const InteractiveRadarModal: React.FC<{
     const tileSize = 256 * Math.pow(2, zoom - zInt);
     const startTX = lonToTileX(dragRef.current.lon, zInt);
     const startTY = latToTileY(dragRef.current.lat, zInt);
-    const nextLon = tileXToLon(startTX - dx / tileSize, zInt);
-    const nextLat = Math.max(-80, Math.min(80, tileYToLat(startTY - dy / tileSize, zInt)));
-    setCenter({ lat: nextLat, lon: nextLon });
+    setCenter({
+      lat: Math.max(-80, Math.min(80, tileYToLat(startTY - dy / tileSize, zInt))),
+      lon: tileXToLon(startTX - dx / tileSize, zInt),
+    });
   };
 
   const handlePointerUp = () => {
     dragRef.current.active = false;
   };
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    setZoom((z) => Math.max(4, Math.min(12, z - e.deltaY * 0.002)));
-  };
+  const layerTitle =
+    layer === 'PRECIPITATION' ? 'Precipitació'
+      : layer === 'TEMPERATURE' ? 'Temperatura'
+        : layer === 'WIND' ? 'Vent'
+          : "Qualitat de l'aire";
 
-  const currentEpoch =
+  const legend =
     layer === 'PRECIPITATION'
-      ? allRadarFrames[frameIdx]?.timeEpochSeconds
-      : spatialGrid?.timestampsEpochSeconds[frameIdx];
-
-  const layers: Array<{ id: WeatherMapLayer; label: string; icon: React.ReactNode }> = [
-    { id: 'PRECIPITATION', label: 'Precipitació', icon: <CloudRain size={14} /> },
-    { id: 'TEMPERATURE', label: 'Temperatura', icon: <Thermometer size={14} /> },
-    { id: 'WIND', label: 'Vent', icon: <Wind size={14} /> },
-    { id: 'AIR_QUALITY', label: 'Qualitat aire', icon: <Activity size={14} /> },
-  ];
+      ? { left: 'Feble', right: 'Intensa', colors: ['#64D2FF', '#38B6FF', '#1A6CE8', '#F5C400', '#FF6B00', '#E51937', '#B428C8'] }
+      : layer === 'TEMPERATURE'
+        ? { left: '-5°', right: '40°', colors: ['#5E2A9E', '#3B4CCA', '#2E86DE', '#29C7E8', '#4CD964', '#FFD60A', '#FF8C1A', '#E52538'] }
+        : layer === 'WIND'
+          ? { left: 'Calma', right: 'Fort', colors: ['#1A3A52', '#1B5E7A', '#22B8CF', '#38D9A9', '#FFB020', '#E63599'] }
+          : { left: 'Bona', right: 'Extrema', colors: ['#4CE6C8', '#A3E635', '#FACC15', '#FB923C', '#EF4444', '#9333EA'] };
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
-      <div className="radar-modal-container" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '12px 16px',
-            background: 'rgba(14, 20, 32, 0.94)',
-            borderBottom: '0.5px solid rgba(255,255,255,0.1)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 16, fontWeight: 600 }}>Radar i mapes meteorològics</div>
-            <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)' }}>{cityName}</div>
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button
-              type="button"
-              onClick={() => {
-                setCenter({ lat: latitude, lon: longitude });
-                setZoom(7.5);
-              }}
-              title="Centra"
-              style={iconBtnStyle}
-            >
-              <Crosshair size={16} />
-            </button>
-            <button type="button" onClick={onClose} title="Tanca" style={iconBtnStyle}>
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-
-        {/* Layer Switcher Strip */}
-        <div
-          className="temps-scroll-x"
-          style={{
-            display: 'flex',
-            gap: 8,
-            padding: '10px 14px',
-            background: 'rgba(12, 18, 28, 0.9)',
-            borderBottom: '0.5px solid rgba(255,255,255,0.08)',
-          }}
-        >
-          {layers.map((l) => {
-            const active = layer === l.id;
-            return (
-              <button
-                key={l.id}
-                type="button"
-                onClick={() => setLayer(l.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '6px 12px',
-                  borderRadius: 999,
-                  border: active ? '1px solid rgba(90,200,250,0.6)' : '0.5px solid rgba(255,255,255,0.12)',
-                  background: active ? 'rgba(90,200,250,0.2)' : 'rgba(255,255,255,0.06)',
-                  color: '#FFFFFF',
-                  fontSize: 12.5,
-                  fontWeight: active ? 600 : 500,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {l.icon}
-                {l.label}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Map Canvas Viewport */}
+      <div className="radar-modal-container" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
+        {/* Full-bleed Map Canvas */}
         <div
           style={{ position: 'relative', flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab' }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onWheel={handleWheel}
+          onWheel={(e) => {
+            e.preventDefault();
+            setZoom((z) => Math.max(4, Math.min(12, z - e.deltaY * 0.002)));
+          }}
         >
           <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 
+          {/* Floating Top Header Bar (1:1 Android Apple Weather style) */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: 14,
+              right: 14,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              style={{
+                pointerEvents: 'auto',
+                background: 'rgba(13, 23, 41, 0.86)',
+                backdropFilter: 'blur(16px)',
+                border: '0.5px solid rgba(255,255,255,0.18)',
+                borderRadius: 18,
+                padding: '9px 14px',
+              }}
+            >
+              <div style={{ fontSize: 16, fontWeight: 600 }}>{cityName}</div>
+              <div className="tnum" style={{ fontSize: 12, color: '#5AC8FA', fontWeight: 500 }}>
+                {layerTitle}
+                {cityReadout ? ` · ${cityReadout}` : ''}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto', position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setCenter({ lat: latitude, lon: longitude });
+                  setZoom(7.5);
+                }}
+                title="Centra"
+                style={floatingBtnStyle}
+              >
+                <Crosshair size={17} color="#5AC8FA" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLayerMenuOpen((o) => !o)}
+                title="Capes del mapa"
+                style={{
+                  ...floatingBtnStyle,
+                  background: layerMenuOpen ? '#0A84FF' : floatingBtnStyle.background,
+                }}
+              >
+                <Layers size={18} />
+              </button>
+
+              <button type="button" onClick={onClose} title="Tanca" style={floatingBtnStyle}>
+                <X size={18} />
+              </button>
+
+              {/* Floating Layer + Basemap Switcher Menu */}
+              {layerMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 48,
+                    right: 0,
+                    width: 232,
+                    background: 'rgba(16, 27, 46, 0.96)',
+                    backdropFilter: 'blur(20px)',
+                    border: '0.5px solid rgba(255,255,255,0.18)',
+                    borderRadius: 18,
+                    padding: 10,
+                    boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
+                    zIndex: 30,
+                  }}
+                >
+                  <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.6px', color: 'rgba(255,255,255,0.52)', padding: '4px 8px' }}>
+                    CAPA METEOROLÒGICA
+                  </div>
+                  {(
+                    [
+                      ['PRECIPITATION', 'Precipitació', <CloudRain size={15} key="p" />],
+                      ['TEMPERATURE', 'Temperatura', <Thermometer size={15} key="t" />],
+                      ['WIND', 'Vent', <Wind size={15} key="w" />],
+                      ['AIR_QUALITY', "Qualitat de l'aire", <Activity size={15} key="a" />],
+                    ] as Array<[WeatherMapLayer, string, React.ReactNode]>
+                  ).map(([id, lbl, ic]) => {
+                    const active = layer === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setLayer(id);
+                          setLayerMenuOpen(false);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: 10,
+                          border: 'none',
+                          background: active ? 'rgba(90,200,250,0.16)' : 'transparent',
+                          color: active ? '#FFFFFF' : 'rgba(238,245,255,0.82)',
+                          fontWeight: active ? 600 : 400,
+                          fontSize: 13.5,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>{ic}{lbl}</span>
+                        {active && <Check size={15} color="#5AC8FA" />}
+                      </button>
+                    );
+                  })}
+
+                  <div style={{ height: 1, background: 'rgba(255,255,255,0.1)', margin: '8px 4px' }} />
+
+                  <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.6px', color: 'rgba(255,255,255,0.52)', padding: '4px 8px' }}>
+                    MAPA BASE
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, padding: '4px 4px 2px' }}>
+                    {(
+                      [
+                        ['DARK_SATELLITE', 'Satèl·lit'],
+                        ['DARK_GRAY', 'Fosc'],
+                        ['TOPO', 'Topo'],
+                      ] as Array<[BasemapStyle, string]>
+                    ).map(([id, lbl]) => {
+                      const active = basemap === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setBasemap(id)}
+                          style={{
+                            flex: 1,
+                            padding: '6px 4px',
+                            borderRadius: 10,
+                            border: active ? '1px solid #5AC8FA' : '0.5px solid rgba(255,255,255,0.14)',
+                            background: active ? 'rgba(90,200,250,0.2)' : 'rgba(255,255,255,0.06)',
+                            color: '#FFFFFF',
+                            fontSize: 11.5,
+                            fontWeight: active ? 600 : 500,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {lbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Non-blocking grid loading chip */}
           {loadingGrid && (
             <div
               style={{
                 position: 'absolute',
-                top: 14,
-                left: '50%',
-                transform: 'translateX(-50%)',
-                background: 'rgba(10,18,32,0.85)',
-                padding: '6px 14px',
+                top: 76,
+                left: 14,
+                background: 'rgba(13, 23, 41, 0.86)',
+                border: '0.5px solid rgba(255,255,255,0.16)',
+                padding: '6px 12px',
                 borderRadius: 999,
-                fontSize: 12,
+                fontSize: 11.5,
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
               }}
             >
-              <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-              Carregant capa espacial…
+              <div className="spinner" style={{ width: 13, height: 13, borderWidth: 2 }} />
+              Carregant previsió (+24 h)…
             </div>
           )}
 
-          {/* Zoom Controls */}
-          <div style={{ position: 'absolute', right: 14, bottom: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <button type="button" onClick={() => setZoom((z) => Math.min(12, z + 0.8))} style={iconBtnStyle}>
-              <Plus size={16} />
+          {/* Right-edge +/- zoom */}
+          <div style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <button type="button" onClick={() => setZoom((z) => Math.min(12, z + 0.8))} style={floatingBtnStyle}>
+              <Plus size={17} />
             </button>
-            <button type="button" onClick={() => setZoom((z) => Math.max(4, z - 0.8))} style={iconBtnStyle}>
-              <Minus size={16} />
+            <button type="button" onClick={() => setZoom((z) => Math.max(4, z - 0.8))} style={floatingBtnStyle}>
+              <Minus size={17} />
             </button>
           </div>
 
@@ -645,9 +885,9 @@ export const InteractiveRadarModal: React.FC<{
               position: 'absolute',
               left: 12,
               bottom: 10,
-              fontSize: 10.5,
-              color: 'rgba(255,255,255,0.55)',
-              background: 'rgba(8,14,24,0.6)',
+              fontSize: 10,
+              color: 'rgba(255,255,255,0.62)',
+              background: 'rgba(8,14,24,0.65)',
               padding: '2px 7px',
               borderRadius: 6,
             }}
@@ -656,19 +896,27 @@ export const InteractiveRadarModal: React.FC<{
           </div>
         </div>
 
-        {/* Timeline Controls */}
+        {/* Bottom Glass Legend + Continuous Timeline Bar (-2h Live Radar -> +24h Forecast!) */}
         <div
           style={{
-            padding: '12px 16px',
-            background: 'rgba(14, 20, 32, 0.96)',
-            borderTop: '0.5px solid rgba(255,255,255,0.1)',
+            padding: '10px 16px 14px',
+            background: 'rgba(13, 23, 41, 0.96)',
+            borderTop: '0.5px solid rgba(255,255,255,0.12)',
             display: 'flex',
-            alignItems: 'center',
-            gap: 12,
+            flexDirection: 'column',
+            gap: 10,
           }}
         >
-          {totalFrames > 0 ? (
-            <>
+          {/* Color Legend */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>{legend.left}</span>
+            <div style={{ flex: 1, height: 5, borderRadius: 999, background: `linear-gradient(90deg, ${legend.colors.join(', ')})` }} />
+            <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>{legend.right}</span>
+          </div>
+
+          {/* Scrubber + Live/Forecast Pill */}
+          {timelineSteps.length > 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <button
                 type="button"
                 onClick={() => setIsPlaying((p) => !p)}
@@ -692,21 +940,37 @@ export const InteractiveRadarModal: React.FC<{
               <input
                 type="range"
                 min={0}
-                max={Math.max(0, totalFrames - 1)}
-                value={Math.min(frameIdx, Math.max(0, totalFrames - 1))}
+                max={Math.max(0, timelineSteps.length - 1)}
+                value={safeStepIdx}
                 onChange={(e) => {
+                  setHasScrubbed(true);
                   setIsPlaying(false);
-                  setFrameIdx(Number(e.target.value));
+                  setStepIdx(Number(e.target.value));
                 }}
                 style={{ flex: 1, accentColor: '#5AC8FA' }}
               />
 
-              <span className="tnum" style={{ fontSize: 13, fontWeight: 600, minWidth: 50, textAlign: 'right' }}>
-                {currentEpoch ? formatTimeInZone(currentEpoch, timezone) : '--:--'}
-              </span>
-            </>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <span
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: '0.4px',
+                    padding: '3px 7px',
+                    borderRadius: 999,
+                    background: activeStep?.isLiveRadar ? 'rgba(52,199,89,0.22)' : 'rgba(90,200,250,0.20)',
+                    color: activeStep?.isLiveRadar ? '#34C759' : '#5AC8FA',
+                  }}
+                >
+                  {activeStep?.isLiveRadar ? 'RADAR' : 'PREVISIÓ'}
+                </span>
+                <span className="tnum" style={{ fontSize: 13, fontWeight: 600, minWidth: 44, textAlign: 'right' }}>
+                  {activeStep ? formatTimeInZone(activeStep.epochSeconds, timezone) : '--:--'}
+                </span>
+              </div>
+            </div>
           ) : (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.65)' }}>Radar no disponible ara mateix</span>
               <button type="button" onClick={onRetryRadar} className="glass-pill">
                 <RefreshCw size={13} /> Torna-ho a provar
@@ -794,6 +1058,7 @@ export const MapLocationPickerModal: React.FC<{
       centerLat: center.lat,
       centerLon: center.lon,
       zoom,
+      basemapStyle: 'DARK_SATELLITE',
       onTileLoaded: () => setTick((t) => t + 1),
     });
     ctx.restore();
@@ -823,9 +1088,8 @@ export const MapLocationPickerModal: React.FC<{
   };
 
   const handleConfirm = () => {
-    const id = `pin_${center.lat.toFixed(4)}_${center.lon.toFixed(4)}`;
     onConfirmCity({
-      id,
+      id: `pin_${center.lat.toFixed(4)}_${center.lon.toFixed(4)}`,
       name: preview?.name || `${center.lat.toFixed(2)}°, ${center.lon.toFixed(2)}°`,
       region: preview?.region || '',
       country: preview?.country || '',
@@ -856,7 +1120,7 @@ export const MapLocationPickerModal: React.FC<{
               Arrossega el mapa per situar el marcador
             </div>
           </div>
-          <button type="button" onClick={onClose} style={iconBtnStyle}>
+          <button type="button" onClick={onClose} style={floatingBtnStyle}>
             <X size={16} />
           </button>
         </div>
@@ -873,7 +1137,6 @@ export const MapLocationPickerModal: React.FC<{
         >
           <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
 
-          {/* Centered Crosshair Pin */}
           <div
             style={{
               position: 'absolute',
@@ -889,10 +1152,10 @@ export const MapLocationPickerModal: React.FC<{
           </div>
 
           <div style={{ position: 'absolute', right: 14, bottom: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <button type="button" onClick={() => setZoom((z) => Math.min(13, z + 0.8))} style={iconBtnStyle}>
+            <button type="button" onClick={() => setZoom((z) => Math.min(13, z + 0.8))} style={floatingBtnStyle}>
               <Plus size={16} />
             </button>
-            <button type="button" onClick={() => setZoom((z) => Math.max(4, z - 0.8))} style={iconBtnStyle}>
+            <button type="button" onClick={() => setZoom((z) => Math.max(4, z - 0.8))} style={floatingBtnStyle}>
               <Minus size={16} />
             </button>
           </div>
@@ -956,12 +1219,13 @@ export const MapLocationPickerModal: React.FC<{
   );
 };
 
-const iconBtnStyle: React.CSSProperties = {
-  width: 34,
-  height: 34,
+const floatingBtnStyle: React.CSSProperties = {
+  width: 40,
+  height: 40,
   borderRadius: '50%',
-  border: '0.5px solid rgba(255,255,255,0.14)',
-  background: 'rgba(20, 28, 44, 0.85)',
+  border: '0.5px solid rgba(255,255,255,0.18)',
+  background: 'rgba(13, 23, 41, 0.86)',
+  backdropFilter: 'blur(16px)',
   color: '#FFFFFF',
   display: 'flex',
   alignItems: 'center',

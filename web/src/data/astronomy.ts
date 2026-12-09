@@ -204,7 +204,7 @@ function classifyPhase(phaseFraction: number): MoonPhaseType {
   return 'WANING_CRESCENT';
 }
 
-function computeMoonState(epochSeconds: number) {
+export function computeMoonState(epochSeconds: number) {
   const jd = epochSecondsToJd(epochSeconds);
   const moon = computeLunarPosition(jd);
   const sun = computeSolarEclipticPosition(jd);
@@ -333,7 +333,7 @@ function apparentMoonHorizonDeltaDeg(epochSeconds: number, lat: number, lon: num
   return geoAltDeg - h0Deg;
 }
 
-function computeMoonriseAndMoonset(
+export function computeMoonriseAndMoonset(
   lat: number,
   lon: number,
   dayStartEpoch: number,
