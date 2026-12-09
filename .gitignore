@@ -13,3 +13,5 @@
 *.keystore
 *.apk
 *.aab
+web/node_modules/
+web/dist/
