@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App identity -->
+    <string name="app_name">Temps</string>
+
+    <!-- Hero & general labels -->
+    <string name="now">Ara</string>
+    <string name="today">Avui</string>
+    <string name="high_short">Màx.</string>
+    <string name="low_short">Mín.</string>
+    <string name="high_low_format">Màx. %1$d°  Mín. %2$d°</string>
+    <string name="my_location">La meva ubicació</string>
+    <string name="current_location">Ubicació actual</string>
+    <string name="updated_at">Actualitzat a les %1$s</string>
+    <string name="updated_just_now">Actualitzat ara mateix</string>
+    <string name="offline_cached">Dades en memòria cau · Sense connexió</string>
+
+    <!-- Confidence & multi-model fusion -->
+    <string name="confidence_high">Confiança alta</string>
+    <string name="confidence_medium">Confiança mitjana</string>
+    <string name="confidence_low">Confiança baixa</string>
+    <string name="model_fusion_title">Fusió multimodel</string>
+    <string name="model_arome">AROME HD</string>
+    <string name="model_ecmwf">ECMWF IFS</string>
+    <string name="model_icon">ICON-EU</string>
+    <string name="model_xema">Estació XEMA</string>
+    <string name="model_spread_label">Dispersió entre models</string>
+    <string name="model_spread_format">±%1$.1f°</string>
+    <string name="model_primary_source">Font principal</string>
+    <string name="model_uncertainty_band">Banda d\'incertesa</string>
+
+    <!-- Hourly & 10-day sections -->
+    <string name="hourly_forecast_title">PREVISIÓ PER HORES</string>
+    <string name="daily_forecast_title">PREVISIÓ A 10 DIES</string>
+    <string name="next_hours_summary">Pròximes hores</string>
+    <string name="precip_prob_format">%1$d%%</string>
+
+    <!-- Bento cards -->
+    <string name="card_feels_like">SENSACIÓ</string>
+    <string name="card_wind">VENT</string>
+    <string name="card_gusts">Ratxes</string>
+    <string name="card_uv_index">ÍNDEX UV</string>
+    <string name="card_humidity">HUMITAT</string>
+    <string name="card_dew_point">Punt de rosada</string>
+    <string name="card_dew_point_detail">El punt de rosada ara és de %1$d°.</string>
+    <string name="card_pressure">PRESSIÓ</string>
+    <string name="card_visibility">VISIBILITAT</string>
+    <string name="card_precipitation">PRECIPITACIÓ</string>
+    <string name="card_precip_last_hour">Última hora</string>
+    <string name="card_precip_next_24h">Pròximes 24 h</string>
+    <string name="card_air_quality">QUALITAT DE L\'AIRE</string>
+    <string name="card_sun_cycle">SOL</string>
+    <string name="sunrise">Sortida del sol</string>
+    <string name="sunset">Posta del sol</string>
+    <string name="card_radar">RADAR DE PRECIPITACIÓ</string>
+    <string name="card_xema_live">ESTACIÓ XEMA</string>
+
+    <!-- Feels-like contextual summaries -->
+    <string name="feels_like_similar">Molt similar a la temperatura real.</string>
+    <string name="feels_like_warmer">La humitat fa que se senti més calor.</string>
+    <string name="feels_like_cooler">El vent fa que la sensació sigui més fresca.</string>
+
+    <!-- Pressure trends -->
+    <string name="pressure_rising">En augment</string>
+    <string name="pressure_steady">Estable</string>
+    <string name="pressure_falling">En descens</string>
+
+    <!-- Units & compass directions -->
+    <string name="unit_hpa">hPa</string>
+    <string name="unit_kmh">km/h</string>
+    <string name="unit_ms">m/s</string>
+    <string name="unit_kt">kt</string>
+    <string name="unit_mm">mm</string>
+    <string name="unit_km">km</string>
+    <string name="unit_ugm3">µg/m³</string>
+    <string name="compass_n">N</string>
+    <string name="compass_ne">NE</string>
+    <string name="compass_e">E</string>
+    <string name="compass_se">SE</string>
+    <string name="compass_s">S</string>
+    <string name="compass_sw">SO</string>
+    <string name="compass_w">O</string>
+    <string name="compass_nw">NO</string>
+
+    <!-- UV index levels -->
+    <string name="uv_low">Baix</string>
+    <string name="uv_moderate">Moderat</string>
+    <string name="uv_high">Alt</string>
+    <string name="uv_very_high">Molt alt</string>
+    <string name="uv_extreme">Extrem</string>
+    <string name="uv_advice_low">No cal protecció especial durant la resta del dia.</string>
+    <string name="uv_advice_moderate">Fes servir protecció solar a les hores centrals.</string>
+    <string name="uv_advice_high">Recomanable protecció solar, ulleres i gorra.</string>
+    <string name="uv_advice_very_high">Evita l\'exposició directa al sol al migdia.</string>
+    <string name="uv_advice_extreme">Risc extrem. Busca ombra i protecció màxima.</string>
+
+    <!-- Air quality categories & pollutants -->
+    <string name="aqi_good">Bona</string>
+    <string name="aqi_fair">Acceptable</string>
+    <string name="aqi_moderate">Moderada</string>
+    <string name="aqi_poor">Dolenta</string>
+    <string name="aqi_very_poor">Molt dolenta</string>
+    <string name="aqi_extremely_poor">Extremadament dolenta</string>
+    <string name="aqi_european_index">Índex europeu (EAQI)</string>
+    <string name="pollutant_pm25">PM2,5</string>
+    <string name="pollutant_pm10">PM10</string>
+    <string name="pollutant_o3">O₃</string>
+    <string name="pollutant_no2">NO₂</string>
+
+    <!-- Visibility summaries -->
+    <string name="visibility_clear">Visibilitat excel·lent i horitzó nítid.</string>
+    <string name="visibility_good">Bona visibilitat a l\'horitzó.</string>
+    <string name="visibility_moderate">Visibilitat reduïda per calitja o broma.</string>
+    <string name="visibility_poor">Visibilitat molt reduïda. Precaució.</string>
+
+    <!-- Interactive detail BottomSheet -->
+    <string name="sheet_hourly_chart">Evolució horària</string>
+    <string name="sheet_model_comparison">Comparativa de models</string>
+    <string name="sheet_scrub_hint">Arrossega el dit pel gràfic per inspeccionar cada hora</string>
+    <string name="sheet_close">Tanca</string>
+    <string name="metric_temperature">Temperatura</string>
+    <string name="metric_precipitation">Precipitació</string>
+    <string name="metric_wind">Vent</string>
+    <string name="metric_uv">Índex UV</string>
+    <string name="metric_humidity">Humitat</string>
+    <string name="metric_pressure">Pressió</string>
+    <string name="metric_visibility">Visibilitat</string>
+    <string name="metric_air_quality">Qualitat de l\'aire</string>
+
+    <!-- XEMA telemetry sheet -->
+    <string name="xema_badge_live">Estació XEMA · En directe</string>
+    <string name="xema_sheet_title">Telemetria XEMA (Meteocat)</string>
+    <string name="xema_station_label">Estació</string>
+    <string name="xema_municipality_label">Municipi</string>
+    <string name="xema_distance_format">A %1$.1f km</string>
+    <string name="xema_altitude_format">%1$d m d\'altitud</string>
+    <string name="xema_observed_at">Observació de les %1$s</string>
+    <string name="xema_vs_model_title">Observació real vs. Model</string>
+    <string name="xema_col_metric">Variable</string>
+    <string name="xema_col_xema">XEMA</string>
+    <string name="xema_col_model">Model</string>
+    <string name="xema_override_active">Correcció XEMA activa</string>
+    <string name="xema_override_inactive">Només informatiu (correcció desactivada)</string>
+
+    <!-- City list, search & overflow settings menu -->
+    <string name="cities_title">El temps</string>
+    <string name="search_city_placeholder">Cerca una ciutat o municipi</string>
+    <string name="search_no_results">No s\'ha trobat cap ubicació</string>
+    <string name="search_error">No s\'ha pogut completar la cerca</string>
+    <string name="city_add">Afegeix</string>
+    <string name="city_added">Afegida</string>
+    <string name="city_delete">Elimina</string>
+    <string name="city_cancel">Cancel·la</string>
+    <string name="menu_more">Més opcions</string>
+    <string name="menu_settings">Configuració</string>
+    <string name="settings_wind_unit">Unitat del vent</string>
+    <string name="settings_xema_override">Correcció local XEMA</string>
+    <string name="settings_xema_override_desc">Substitueix les dades actuals amb l\'estació Meteocat més propera</string>
+    <string name="settings_data_sources">Fonts: Open-Meteo (AROME HD, ECMWF, ICON-EU), Meteocat XEMA i RainViewer</string>
+
+    <!-- Radar controls -->
+    <string name="radar_title">Radar de precipitació</string>
+    <string name="radar_play">Reprodueix</string>
+    <string name="radar_pause">Pausa</string>
+    <string name="radar_past">Passat</string>
+    <string name="radar_nowcast">Previsió</string>
+    <string name="radar_unavailable">Radar no disponible ara mateix</string>
+    <string name="radar_legend_light">Feble</string>
+    <string name="radar_legend_moderate">Moderada</string>
+    <string name="radar_legend_heavy">Forta</string>
+    <string name="radar_legend_intense">Intensa</string>
+    <string name="radar_expand">Amplia el radar</string>
+
+    <!-- Home screen widget -->
+    <string name="widget_name">Temps (4×2)</string>
+    <string name="widget_description">Temperatura actual, màxima i mínima i previsió horària a la pantalla d\'inici.</string>
+    <string name="widget_empty">Obre Temps per configurar una ciutat</string>
+
+    <!-- WMO weather codes (Catalan) -->
+    <string name="wmo_0">Cel serè</string>
+    <string name="wmo_1">Majoritàriament serè</string>
+    <string name="wmo_2">Parcialment ennuvolat</string>
+    <string name="wmo_3">Cobert</string>
+    <string name="wmo_45">Boira</string>
+    <string name="wmo_48">Boira gebradora</string>
+    <string name="wmo_51">Plugim feble</string>
+    <string name="wmo_53">Plugim moderat</string>
+    <string name="wmo_55">Plugim dens</string>
+    <string name="wmo_56">Plugim gelant feble</string>
+    <string name="wmo_57">Plugim gelant dens</string>
+    <string name="wmo_61">Pluja feble</string>
+    <string name="wmo_63">Pluja moderada</string>
+    <string name="wmo_65">Pluja forta</string>
+    <string name="wmo_66">Pluja gelant feble</string>
+    <string name="wmo_67">Pluja gelant forta</string>
+    <string name="wmo_71">Nevada feble</string>
+    <string name="wmo_73">Nevada moderada</string>
+    <string name="wmo_75">Nevada forta</string>
+    <string name="wmo_77">Neu granulada</string>
+    <string name="wmo_80">Ruixats febles</string>
+    <string name="wmo_81">Ruixats moderats</string>
+    <string name="wmo_82">Ruixats forts</string>
+    <string name="wmo_85">Ruixats de neu febles</string>
+    <string name="wmo_86">Ruixats de neu forts</string>
+    <string name="wmo_95">Tempesta</string>
+    <string name="wmo_96">Tempesta amb calamarsa feble</string>
+    <string name="wmo_99">Tempesta amb calamarsa forta</string>
+    <string name="wmo_unknown">Temps variable</string>
+
+    <!-- Loading, error & empty states -->
+    <string name="loading_weather">Carregant la previsió…</string>
+    <string name="error_generic">No s\'han pogut carregar les dades meteorològiques.</string>
+    <string name="error_network">Sense connexió a internet. Comprova la xarxa i torna-ho a provar.</string>
+    <string name="action_retry">Torna-ho a provar</string>
+    <string name="permission_location_title">Ubicació precisa</string>
+    <string name="permission_location_desc">Permet l\'accés a la ubicació per mostrar el temps local i l\'estació XEMA més propera.</string>
+    <string name="permission_location_allow">Permet la ubicació</string>
+    <string name="permission_location_skip">Cerca una ciutat manualment</string>
+    <string name="empty_cities_title">Cap ciutat desada</string>
+    <string name="empty_cities_desc">Cerca el teu municipi o activa la ubicació per començar.</string>
+
+    <!-- Additional UI telemetry, charts & navigation labels -->
+    <string name="xema_pill_format">XEMA · %1$s</string>
+    <string name="xema_observed_ago_min">fa %1$d min · %2$s</string>
+    <string name="xema_observed_ago_now">ara mateix · %1$s</string>
+    <string name="xema_no_station_title">Cap estació XEMA propera</string>
+    <string name="xema_no_station_desc">Aquesta ubicació queda fora del radi de 15 km de la xarxa XEMA del Meteocat. S\'aplica la fusió multimodel.</string>
+    <string name="xema_col_delta">Dif.</string>
+    <string name="xema_metric_temp">Temperatura</string>
+    <string name="xema_metric_humidity">Humitat</string>
+    <string name="xema_metric_gusts">Ratxes</string>
+    <string name="xema_metric_wind">Vent mitjà</string>
+    <string name="model_chain_title">Cadena de models activa</string>
+    <string name="model_handoff_note">AROME HD (1,5 km) de 0 a 48 h · ECMWF IFS a partir de 48 h</string>
+    <string name="model_dispersion_24h">Dispersió pròximes 24 h</string>
+    <string name="model_dispersion_temp_range">Rang tèrmic màx.: %1$s</string>
+    <string name="model_dispersion_precip_range">Rang de precipitació màx.: %1$s</string>
+    <string name="model_mode_meteorologist">Mode meteoròleg</string>
+    <string name="model_fused_line">Fusió</string>
+    <string name="model_handoff_marker">48 h · ECMWF</string>
+    <string name="precip_next_hour_none">Sense precipitació prevista a curt termini.</string>
+    <string name="precip_next_hour_rain">%1$s previstos la pròxima hora.</string>
+    <string name="precip_24h_summary">%1$s en les pròximes 24 h.</string>
+    <string name="uv_peak_at">Màxim a les %1$s</string>
+    <string name="wind_gusts_format">Ratxes %1$s</string>
+    <string name="wind_from_format">Vent del %1$s</string>
+    <string name="sun_next_sunrise">Sortida: %1$s</string>
+    <string name="sun_next_sunset">Posta: %1$s</string>
+    <string name="sun_daylight_active">Llum solar activa</string>
+    <string name="sun_night_phase">Fase nocturna</string>
+    <string name="aqi_no_data">Dades de qualitat de l\'aire no disponibles.</string>
+    <string name="sheet_day_summary">Màx. %1$d° · Mín. %2$d°</string>
+    <string name="sheet_no_hourly_data">No hi ha dades horàries detallades per a aquest dia.</string>
+    <string name="sheet_precip_prob_badge">Prob. %1$d%%</string>
+    <string name="sheet_aqi_unavailable">Qualitat de l\'aire horària disponible fins a 5 dies.</string>
+    <string name="sheet_wind_peak">Vent màxim del dia: %1$s (ratxes %2$s)</string>
+    <string name="sheet_precip_total">Acumulació del dia: %1$s · Prob. màx. %2$d%%</string>
+    <string name="attribution_footer">AROME HD · ECMWF IFS · ICON-EU · Meteocat XEMA · RainViewer · Esri</string>
+    <string name="nav_open_radar">Obre el radar de precipitació</string>
+    <string name="nav_open_cities">Llista de ciutats</string>
+    <string name="nav_page_indicator">Pàgina %1$d de %2$d</string>
+    <string name="cities_xema_toggle_short">Sensors XEMA (Catalunya)</string>
+    <string name="cities_clear_search">Esborra la cerca</string>
+    <string name="cities_searching">Cercant municipis…</string>
+    <string name="cities_header_temps">Temps</string>
+    <string name="cities_pick_on_map">Tria al mapa</string>
+    <string name="error_retry_inline">No s\'ha pogut actualitzar · Toca per reintentar</string>
+    <string name="model_spread_text_format">±%1$s°</string>
+    <string name="xema_distance_text_format">A %1$s km</string>
+    <string name="radar_24h_badge">24 h: %1$s</string>
+
+    <!-- V2 Apple Weather iOS 18 Main Screen copy -->
+    <string name="hero_feels_like_format">Sensació de %1$d°</string>
+    <string name="hourly_summary_with_gusts">%1$s. Ratxes de fins a %2$s.</string>
+    <string name="hourly_summary_rain_expected">%1$s. Precipitació prevista cap a les %2$s.</string>
+    <string name="hourly_summary_simple">%1$s durant la jornada.</string>
+
+    <!-- 16-point compass additions -->
+    <string name="compass_nne">NNE</string>
+    <string name="compass_ene">ENE</string>
+    <string name="compass_ese">ESE</string>
+    <string name="compass_sse">SSE</string>
+    <string name="compass_ssw">SSO</string>
+    <string name="compass_wsw">OSO</string>
+    <string name="compass_wnw">ONO</string>
+    <string name="compass_nnw">NNO</string>
+
+    <!-- Full-width Moon card -->
+    <string name="card_moon">LLUNA</string>
+    <string name="moon_phase_new">Lluna nova</string>
+    <string name="moon_phase_waxing_crescent">Lluna creixent</string>
+    <string name="moon_phase_first_quarter">Quart creixent</string>
+    <string name="moon_phase_waxing_gibbous">Gibosa creixent</string>
+    <string name="moon_phase_full">Lluna plena</string>
+    <string name="moon_phase_waning_gibbous">Gibosa minvant</string>
+    <string name="moon_phase_last_quarter">Quart minvant</string>
+    <string name="moon_phase_waning_crescent">Lluna minvant</string>
+    <string name="moon_illumination">Il·luminació</string>
+    <string name="moon_rise">Sortida de la lluna</string>
+    <string name="moon_set">Posta de la lluna</string>
+    <string name="moon_next_full">Pròxima lluna plena</string>
+    <string name="moon_days_until">%1$d dies</string>
+    <string name="moon_tomorrow">Demà</string>
+    <string name="moon_today">Avui</string>
+
+    <!-- Full-width Wind card -->
+    <string name="wind_row_speed">Vent</string>
+    <string name="wind_row_gusts">Ratxes</string>
+    <string name="wind_row_direction">Direcció</string>
+    <string name="wind_direction_format">%1$d° %2$s</string>
+
+    <!-- Averages (Mitjanes) Bento card -->
+    <string name="card_averages">MITJANES</string>
+    <string name="averages_above_daily">per sobre de la mitjana diària</string>
+    <string name="averages_below_daily">per sota de la mitjana diària</string>
+    <string name="averages_within_daily">dins de la mitjana diària</string>
+    <string name="averages_today">Avui</string>
+    <string name="averages_average">Mitjana</string>
+    <string name="averages_max_short">M:%1$d°</string>
+    <string name="averages_unavailable">Mitjanes climàtiques no disponibles encara.</string>
+
+    <!-- iOS 18 refined Bento copy -->
+    <string name="card_radar_map">MAPA DE PRECIPITACIÓ</string>
+    <string name="feels_like_actual_format">Real: %1$d°</string>
+    <string name="feels_like_similar_v2">Similar a la temperatura real.</string>
+    <string name="feels_like_cooler_wind">El vent fa que la sensació sigui més freda.</string>
+    <string name="feels_like_warmer_humidity">La humitat fa que la sensació sigui més càlida.</string>
+    <string name="card_precip_last_24h">en les últimes 24 h</string>
+    <string name="card_precip_next_expected">Es preveuen %1$s en les pròximes 24 h.</string>
+    <string name="card_precip_next_none">No s\'espera pluja en les pròximes 24 h.</string>
+    <string name="visibility_clear_v2">Visibilitat completament clara.</string>
+    <string name="visibility_good_v2">Bona visibilitat.</string>
+    <string name="visibility_mist_v2">Boirina lleugera.</string>
+    <string name="visibility_reduced_v2">Visibilitat reduïda.</string>
+    <string name="visibility_fog_v2">Boira densa.</string>
+    <string name="pressure_low_label">Baixa</string>
+    <string name="pressure_high_label">Alta</string>
+    <string name="aqi_desc_good">La qualitat de l\'aire és bona.</string>
+    <string name="aqi_desc_fair">La qualitat de l\'aire és acceptable.</string>
+    <string name="aqi_desc_moderate">Qualitat moderada per a grups sensibles.</string>
+    <string name="aqi_desc_poor">Qualitat dolenta per a activitats exteriors.</string>
+    <string name="aqi_desc_very_poor">Qualitat molt dolenta; limita l\'esforç exterior.</string>
+    <string name="aqi_desc_extremely_poor">Qualitat extremadament dolenta.</string>
+    <string name="aqi_primary_pollutant_format">%1$s Contaminant principal: %2$s.</string>
+    <string name="metric_feels_like">Sensació tèrmica</string>
+    <string name="metric_moon">Lluna</string>
+    <string name="metric_sun">Sortida i posta de sol</string>
+    <string name="metric_averages">Mitjanes</string>
+</resources>

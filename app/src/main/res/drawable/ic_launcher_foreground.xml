@@ -1,0 +1,334 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle recessed atmospheric optical dial tint (r=27.5, centered in 66x66 safe zone) -->
+    <path android:pathData="M54,26.5 A27.5,27.5 0,1,1 54,81.5 A27.5,27.5 0,1,1 54,26.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="54"
+                android:centerY="52"
+                android:gradientRadius="27.5"
+                android:type="radial">
+                <item android:color="#145AC8FA" android:offset="0.0" />
+                <item android:color="#080B1D42" android:offset="0.72" />
+                <item android:color="#1C061129" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Outer ultra-fine concentric barometric / isobar ring (r=27.5) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,26.5 A27.5,27.5 0,1,1 54,81.5 A27.5,27.5 0,1,1 54,26.5 Z"
+        android:strokeWidth="0.75">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="80"
+                android:endY="80"
+                android:startX="28"
+                android:startY="28"
+                android:type="linear">
+                <item android:color="#52FFFFFF" android:offset="0.0" />
+                <item android:color="#365AC8FA" android:offset="0.4" />
+                <item android:color="#1A5AC8FA" android:offset="0.74" />
+                <item android:color="#3DA8E4FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner ultra-fine concentric atmospheric isobar ring (r=21.0) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,33.0 A21.0,21.0 0,1,1 54,75.0 A21.0,21.0 0,1,1 54,33.0 Z"
+        android:strokeWidth="0.65">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="74"
+                android:endY="74"
+                android:startX="34"
+                android:startY="34"
+                android:type="linear">
+                <item android:color="#38FFFFFF" android:offset="0.0" />
+                <item android:color="#245AC8FA" android:offset="0.52" />
+                <item android:color="#0C5AC8FA" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Delicate upper-left barometric radar sweep arc along outer isobar ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M27.35,47.2 A27.5,27.5 0,0,1 54.0,26.5"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.05">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="54.0"
+                android:endY="26.5"
+                android:startX="27.3"
+                android:startY="47.2"
+                android:type="linear">
+                <item android:color="#005AC8FA" android:offset="0.0" />
+                <item android:color="#787CD8FF" android:offset="0.48" />
+                <item android:color="#A6FFFFFF" android:offset="0.82" />
+                <item android:color="#26FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Wide warm atmospheric corona halo behind celestial orb -->
+    <path android:pathData="M61.5,18.0 A24.5,24.5 0,1,1 61.5,67.0 A24.5,24.5 0,1,1 61.5,18.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="61.5"
+                android:centerY="42.5"
+                android:gradientRadius="24.5"
+                android:type="radial">
+                <item android:color="#6BFFD60A" android:offset="0.0" />
+                <item android:color="#36FFB20A" android:offset="0.4" />
+                <item android:color="#12FF9F0A" android:offset="0.72" />
+                <item android:color="#00FF9F0A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Tight radiant inner solar bloom -->
+    <path android:pathData="M61.5,26.5 A16.0,16.0 0,1,1 61.5,58.5 A16.0,16.0 0,1,1 61.5,26.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="61.5"
+                android:centerY="42.5"
+                android:gradientRadius="16.0"
+                android:type="radial">
+                <item android:color="#75FFF2A6" android:offset="0.0" />
+                <item android:color="#30FFC40A" android:offset="0.62" />
+                <item android:color="#00FF9F0A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous warm amber-gold celestial orb -->
+    <path android:pathData="M61.5,30.1 A12.4,12.4 0,1,1 61.5,54.9 A12.4,12.4 0,1,1 61.5,30.1 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="58.0"
+                android:centerY="38.2"
+                android:gradientRadius="17.0"
+                android:type="radial">
+                <item android:color="#FFFBE2" android:offset="0.0" />
+                <item android:color="#FFE45E" android:offset="0.26" />
+                <item android:color="#FFD60A" android:offset="0.58" />
+                <item android:color="#FF9F0A" android:offset="0.88" />
+                <item android:color="#EB7200" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle upper specular arc on celestial orb -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M51.6,35.72 A12.0,12.0 0,0,1 70.8,34.92"
+        android:strokeLineCap="round"
+        android:strokeWidth="0.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="70.8"
+                android:endY="35.0"
+                android:startX="51.6"
+                android:startY="35.6"
+                android:type="linear">
+                <item android:color="#00FFFFFF" android:offset="0.0" />
+                <item android:color="#6BFFFFFF" android:offset="0.48" />
+                <item android:color="#00FFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Floating optical drop shadow beneath primary frosted-glass horizon capsule -->
+    <path android:pathData="M36.4,52.2 L64.6,52.2 A8.4,8.4 0,0,1 64.6,69.0 L36.4,69.0 A8.4,8.4 0,0,1 36.4,52.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="50.5"
+                android:endY="69.0"
+                android:startX="50.5"
+                android:startY="52.2"
+                android:type="linear">
+                <item android:color="#1A040D22" android:offset="0.0" />
+                <item android:color="#52040D22" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Primary sculptural frosted-glass horizon / atmospheric refraction capsule -->
+    <group>
+        <clip-path android:pathData="M36.4,50.0 L64.6,50.0 A8.4,8.4 0,0,1 64.6,66.8 L36.4,66.8 A8.4,8.4 0,0,1 36.4,50.0 Z" />
+
+        <!-- Base translucent frosted-glass body -->
+        <path android:pathData="M27,49h47v19h-47z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="50.5"
+                    android:endY="66.8"
+                    android:startX="50.5"
+                    android:startY="50.0"
+                    android:type="linear">
+                    <item android:color="#D1EFF9FF" android:offset="0.0" />
+                    <item android:color="#8FC2E6FF" android:offset="0.34" />
+                    <item android:color="#6B58B4EF" android:offset="0.72" />
+                    <item android:color="#7A2869BE" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Asymmetric warm amber solar refraction diffused through frosted glass -->
+        <path android:pathData="M27,49h47v19h-47z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="60.8"
+                    android:centerY="50.5"
+                    android:gradientRadius="18.0"
+                    android:type="radial">
+                    <item android:color="#C2FFE673" android:offset="0.0" />
+                    <item android:color="#73FFBA2E" android:offset="0.42" />
+                    <item android:color="#24FF9F0A" android:offset="0.74" />
+                    <item android:color="#00FF9F0A" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Subtle cool cyan atmospheric glow along lower-left glass interior -->
+        <path android:pathData="M27,49h47v19h-47z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="43.5"
+                    android:centerY="68.5"
+                    android:gradientRadius="22.5"
+                    android:type="radial">
+                    <item android:color="#855AC8FA" android:offset="0.0" />
+                    <item android:color="#305AC8FA" android:offset="0.55" />
+                    <item android:color="#005AC8FA" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Diagonal VisionOS frosted optical sheen -->
+        <path android:pathData="M27,49 L53,49 L42,68 L27,68 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="52"
+                    android:endY="66"
+                    android:startX="30"
+                    android:startY="50"
+                    android:type="linear">
+                    <item android:color="#3DFFFFFF" android:offset="0.0" />
+                    <item android:color="#0DFFFFFF" android:offset="0.65" />
+                    <item android:color="#00FFFFFF" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Primary capsule crisp optical glass bevel border -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36.4,50.0 L64.6,50.0 A8.4,8.4 0,0,1 64.6,66.8 L36.4,66.8 A8.4,8.4 0,0,1 36.4,50.0 Z"
+        android:strokeWidth="0.85">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="50.5"
+                android:endY="66.8"
+                android:startX="50.5"
+                android:startY="50.0"
+                android:type="linear">
+                <item android:color="#CCFFFFFF" android:offset="0.0" />
+                <item android:color="#5CD2F0FF" android:offset="0.38" />
+                <item android:color="#405AC8FA" android:offset="0.74" />
+                <item android:color="#9E5AC8FA" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Razor-thin specular top rim highlight following exact top contour -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32.2,51.13 A8.4,8.4 0,0,1 36.4,50.0 L64.6,50.0 A8.4,8.4 0,0,1 68.8,51.13"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.2">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="68.8"
+                android:endY="50.0"
+                android:startX="32.2"
+                android:startY="50.0"
+                android:type="linear">
+                <item android:color="#1AFFFFFF" android:offset="0.0" />
+                <item android:color="#B8FFFFFF" android:offset="0.32" />
+                <item android:color="#FAFFFFFF" android:offset="0.72" />
+                <item android:color="#1AFFFFFF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Soft drop shadow for secondary lower-right atmospheric mist glass ribbon -->
+    <path
+        android:fillColor="#38040D22"
+        android:pathData="M48.1,71.4 L73.9,71.4 A2.6,2.6 0,0,1 73.9,76.6 L48.1,76.6 A2.6,2.6 0,0,1 48.1,71.4 Z" />
+
+    <!-- Secondary translucent frosted-glass atmospheric stratum / wind-stream ribbon -->
+    <group>
+        <clip-path android:pathData="M48.1,70.2 L73.9,70.2 A2.6,2.6 0,0,1 73.9,75.4 L48.1,75.4 A2.6,2.6 0,0,1 48.1,70.2 Z" />
+
+        <path android:pathData="M45,70h32v6h-32z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="76.5"
+                    android:endY="75.4"
+                    android:startX="45.5"
+                    android:startY="70.2"
+                    android:type="linear">
+                    <item android:color="#B3DDF5FF" android:offset="0.0" />
+                    <item android:color="#857CD4FA" android:offset="0.52" />
+                    <item android:color="#5E5AC8FA" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Faint warm bounce reflection inside lower glass ribbon -->
+        <path android:pathData="M45,70h32v6h-32z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:centerX="60.5"
+                    android:centerY="70.2"
+                    android:gradientRadius="11.0"
+                    android:type="radial">
+                    <item android:color="#47FFE285" android:offset="0.0" />
+                    <item android:color="#00FF9F0A" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+
+    <!-- Secondary ribbon crisp bevel border & specular top rim -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M48.1,70.2 L73.9,70.2 A2.6,2.6 0,0,1 73.9,75.4 L48.1,75.4 A2.6,2.6 0,0,1 48.1,70.2 Z"
+        android:strokeWidth="0.7">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="75.5"
+                android:endY="75.4"
+                android:startX="46.5"
+                android:startY="70.2"
+                android:type="linear">
+                <item android:color="#B8FFFFFF" android:offset="0.0" />
+                <item android:color="#99D8F3FF" android:offset="0.45" />
+                <item android:color="#665AC8FA" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

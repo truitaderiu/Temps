@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Deep atmospheric twilight-to-cobalt vertical sky gradient -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="94"
+                android:startX="54"
+                android:startY="14"
+                android:type="linear">
+                <item android:color="#0B1B3B" android:offset="0.0" />
+                <item android:color="#163B7A" android:offset="0.48" />
+                <item android:color="#245DB3" android:offset="0.88" />
+                <item android:color="#2969C2" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Upper stratosphere midnight depth veil -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="50"
+                android:centerY="10"
+                android:gradientRadius="56"
+                android:type="radial">
+                <item android:color="#52050D21" android:offset="0.0" />
+                <item android:color="#1A08142E" android:offset="0.6" />
+                <item android:color="#0008142E" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous cobalt atmospheric depth behind focal area -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="58"
+                android:centerY="46"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item android:color="#333C8CE7" android:offset="0.0" />
+                <item android:color="#14245DB3" android:offset="0.58" />
+                <item android:color="#00163B7A" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Very subtle warm twilight horizon undertone near the bottom -->
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="56"
+                android:centerY="93"
+                android:gradientRadius="42"
+                android:type="radial">
+                <item android:color="#3DFFAE52" android:offset="0.0" />
+                <item android:color="#1AEF8B44" android:offset="0.4" />
+                <item android:color="#089B6380" android:offset="0.72" />
+                <item android:color="#00245DB3" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
