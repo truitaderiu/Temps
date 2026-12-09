@@ -60,6 +60,54 @@ function tileYToLat(y: number, z: number): number {
 
 // Shared tile image cache
 const tileImgCache = new Map<string, HTMLImageElement>();
+// Cached offscreen canvases per (SpatialGridData, frameIndex) so panning is 60fps
+const spatialGridCanvasCache = new WeakMap<SpatialGridData, Map<number, HTMLCanvasElement>>();
+
+function getCachedGridCanvas(grid: SpatialGridData, fIdx: number): HTMLCanvasElement | null {
+  let byFrame = spatialGridCanvasCache.get(grid);
+  if (!byFrame) {
+    byFrame = new Map();
+    spatialGridCanvasCache.set(grid, byFrame);
+  }
+  const existing = byFrame.get(fIdx);
+  if (existing) return existing;
+
+  const vals = grid.values[fIdx];
+  if (!vals) return null;
+  const { rows, cols, layer } = grid;
+  const off = document.createElement('canvas');
+  off.width = 84;
+  off.height = 84;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const imgData = octx.createImageData(84, 84);
+  for (let py = 0; py < 84; py++) {
+    const fy = (py / 83) * (rows - 1);
+    const r0 = Math.floor(fy);
+    const r1 = Math.min(rows - 1, r0 + 1);
+    const ty = fy - r0;
+    for (let px = 0; px < 84; px++) {
+      const fx = (px / 83) * (cols - 1);
+      const c0 = Math.floor(fx);
+      const c1 = Math.min(cols - 1, c0 + 1);
+      const tx = fx - c0;
+      const v =
+        (vals[r0 * cols + c0] * (1 - tx) + vals[r0 * cols + c1] * tx) * (1 - ty) +
+        (vals[r1 * cols + c0] * (1 - tx) + vals[r1 * cols + c1] * tx) * ty;
+      if (!Number.isFinite(v)) continue;
+      const [cr, cg, cb, ca] = gridValueToRgba(layer, v);
+      const idx = (py * 84 + px) * 4;
+      imgData.data[idx] = cr;
+      imgData.data[idx + 1] = cg;
+      imgData.data[idx + 2] = cb;
+      imgData.data[idx + 3] = ca;
+    }
+  }
+  octx.putImageData(imgData, 0, 0);
+  byFrame.set(fIdx, off);
+  return off;
+}
 function getTileImage(url: string, onLoad: () => void): HTMLImageElement | null {
   const existing = tileImgCache.get(url);
   if (existing) {
@@ -200,11 +248,7 @@ function renderTiledMap(params: {
   const minTY = Math.max(0, Math.floor(centerTY - height / (2 * tileSize)) - 1);
   const maxTY = Math.min(maxTile - 1, Math.ceil(centerTY + height / (2 * tileSize)) + 1);
 
-  // Layer 1: Basemap tiles
-  ctx.save();
-  if (basemapStyle === 'DARK_SATELLITE') {
-    ctx.filter = 'brightness(0.58) saturate(0.72) contrast(1.08)';
-  }
+  // Layer 1: Basemap tiles (avoid ctx.filter which forces slow software rasterization!)
   for (let ty = minTY; ty <= maxTY; ty++) {
     for (let tx = minTX; tx <= maxTX; tx++) {
       const wx = ((tx % maxTile) + maxTile) % maxTile;
@@ -214,7 +258,10 @@ function renderTiledMap(params: {
       if (img) ctx.drawImage(img, dx, dy, tileSize + 0.5, tileSize + 0.5);
     }
   }
-  ctx.restore();
+  if (basemapStyle === 'DARK_SATELLITE') {
+    ctx.fillStyle = 'rgba(6, 12, 24, 0.36)';
+    ctx.fillRect(0, 0, width, height);
+  }
 
   // Layer 2A: RainViewer Live Radar Tiles (clamped z <= 7 with overzoom crop)
   if (radarHost && radarPath) {
@@ -261,35 +308,8 @@ function renderTiledMap(params: {
     const gw = Math.max(1, rightX - leftX);
     const gh = Math.max(1, botY - topY);
 
-    const off = document.createElement('canvas');
-    off.width = 84;
-    off.height = 84;
-    const octx = off.getContext('2d');
-    if (octx) {
-      const imgData = octx.createImageData(84, 84);
-      for (let py = 0; py < 84; py++) {
-        const fy = (py / 83) * (rows - 1);
-        const r0 = Math.floor(fy);
-        const r1 = Math.min(rows - 1, r0 + 1);
-        const ty = fy - r0;
-        for (let px = 0; px < 84; px++) {
-          const fx = (px / 83) * (cols - 1);
-          const c0 = Math.floor(fx);
-          const c1 = Math.min(cols - 1, c0 + 1);
-          const tx = fx - c0;
-          const v =
-            (vals[r0 * cols + c0] * (1 - tx) + vals[r0 * cols + c1] * tx) * (1 - ty) +
-            (vals[r1 * cols + c0] * (1 - tx) + vals[r1 * cols + c1] * tx) * ty;
-          if (!Number.isFinite(v)) continue;
-          const [cr, cg, cb, ca] = gridValueToRgba(layer, v);
-          const idx = (py * 84 + px) * 4;
-          imgData.data[idx] = cr;
-          imgData.data[idx + 1] = cg;
-          imgData.data[idx + 2] = cb;
-          imgData.data[idx + 3] = ca;
-        }
-      }
-      octx.putImageData(imgData, 0, 0);
+    const off = getCachedGridCanvas(spatialGrid, fIdx);
+    if (off) {
       ctx.save();
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(off, leftX, topY, gw, gh);
@@ -476,6 +496,9 @@ export const InteractiveRadarModal: React.FC<{
   const [tick, setTick] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rafTileRef = useRef<number | null>(null);
+  const rafMoveRef = useRef<number | null>(null);
+  const pendingCenterRef = useRef<{ lat: number; lon: number } | null>(null);
   const dragRef = useRef<{ active: boolean; x: number; y: number; lat: number; lon: number }>({
     active: false,
     x: 0,
@@ -483,6 +506,21 @@ export const InteractiveRadarModal: React.FC<{
     lat: latitude,
     lon: longitude,
   });
+
+  const scheduleTileRedraw = useCallback(() => {
+    if (rafTileRef.current !== null) return;
+    rafTileRef.current = window.requestAnimationFrame(() => {
+      rafTileRef.current = null;
+      setTick((t) => t + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafTileRef.current !== null) window.cancelAnimationFrame(rafTileRef.current);
+      if (rafMoveRef.current !== null) window.cancelAnimationFrame(rafMoveRef.current);
+    };
+  }, []);
 
   // ALWAYS fetch Open-Meteo spatial grid for the active layer (including PRECIPITATION for +24h rain forecast!)
   useEffect(() => {
@@ -602,19 +640,23 @@ export const InteractiveRadarModal: React.FC<{
     return `${Math.round(val)} EAQI`;
   }, [activeGrid, activeStep, latitude, longitude, layer, windUnit]);
 
-  // Render canvas
+  // Render canvas (only resize backing store when dimensions actually change)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    const targetW = Math.max(1, Math.floor(rect.width * dpr));
+    const targetH = Math.max(1, Math.floor(rect.height * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     ctx.save();
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderTiledMap({
       ctx,
       width: rect.width,
@@ -630,18 +672,18 @@ export const InteractiveRadarModal: React.FC<{
       showTempPills: layer === 'TEMPERATURE',
       markerLat: latitude,
       markerLon: longitude,
-      onTileLoaded: () => setTick((t) => t + 1),
+      onTileLoaded: scheduleTileRedraw,
     });
     ctx.restore();
-  }, [center, zoom, basemap, layer, activeStep, radarTimeline, activeGrid, latitude, longitude, tick]);
+  }, [center, zoom, basemap, layer, activeStep, radarTimeline, activeGrid, latitude, longitude, tick, scheduleTileRedraw]);
 
-  const handlePointerDown = (e: React.PointerEvent) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     setLayerMenuOpen(false);
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { active: true, x: e.clientX, y: e.clientY, lat: center.lat, lon: center.lon };
   };
 
-  const handlePointerMove = (e: React.PointerEvent) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.x;
     const dy = e.clientY - dragRef.current.y;
@@ -649,10 +691,18 @@ export const InteractiveRadarModal: React.FC<{
     const tileSize = 256 * Math.pow(2, zoom - zInt);
     const startTX = lonToTileX(dragRef.current.lon, zInt);
     const startTY = latToTileY(dragRef.current.lat, zInt);
-    setCenter({
+    pendingCenterRef.current = {
       lat: Math.max(-80, Math.min(80, tileYToLat(startTY - dy / tileSize, zInt))),
       lon: tileXToLon(startTX - dx / tileSize, zInt),
-    });
+    };
+    if (rafMoveRef.current === null) {
+      rafMoveRef.current = window.requestAnimationFrame(() => {
+        rafMoveRef.current = null;
+        if (pendingCenterRef.current) {
+          setCenter(pendingCenterRef.current);
+        }
+      });
+    }
   };
 
   const handlePointerUp = () => {
@@ -665,30 +715,62 @@ export const InteractiveRadarModal: React.FC<{
         : layer === 'WIND' ? 'Vent'
           : "Qualitat de l'aire";
 
+  const isLiveRadarStep = layer === 'PRECIPITATION' && activeStep?.isLiveRadar === true;
   const legend =
     layer === 'PRECIPITATION'
-      ? { left: 'Feble', right: 'Intensa', colors: ['#64D2FF', '#38B6FF', '#1A6CE8', '#F5C400', '#FF6B00', '#E51937', '#B428C8'] }
+      ? isLiveRadarStep
+        ? {
+            subtitle: 'Reflectivitat radar · mm/h',
+            colors: ['#88DDEE', '#38B6FF', '#1A6CE8', '#FFEE00', '#FF8800', '#E51937', '#D946EF'],
+            ticks: ['Feble · 0,2', 'Mod. · 2', 'Forta · 8', 'Torr. · 25', 'Calamarsa'],
+          }
+        : {
+            subtitle: 'Intensitat prevista · mm/h',
+            colors: ['#64D2FF', '#38B6FF', '#1A6CE8', '#F5C400', '#FF6B00', '#E51937'],
+            ticks: ['0,1', '1', '5', '15', '30+ mm/h'],
+          }
       : layer === 'TEMPERATURE'
-        ? { left: '-5°', right: '40°', colors: ['#5E2A9E', '#3B4CCA', '#2E86DE', '#29C7E8', '#4CD964', '#FFD60A', '#FF8C1A', '#E52538'] }
+        ? {
+            subtitle: 'Temperatura (°C)',
+            colors: ['#5E2A9E', '#3B4CCA', '#2E86DE', '#29C7E8', '#4CD964', '#FFD60A', '#FF8C1A', '#E52538'],
+            ticks: ['-10°', '0°', '10°', '20°', '30°+'],
+          }
         : layer === 'WIND'
-          ? { left: 'Calma', right: 'Fort', colors: ['#1A3A52', '#1B5E7A', '#22B8CF', '#38D9A9', '#FFB020', '#E63599'] }
-          : { left: 'Bona', right: 'Extrema', colors: ['#4CE6C8', '#A3E635', '#FACC15', '#FB923C', '#EF4444', '#9333EA'] };
+          ? {
+              subtitle: `Velocitat del vent (${windUnit === 'KMH' ? 'km/h' : windUnit === 'MS' ? 'm/s' : 'kt'})`,
+              colors: ['#1A3A52', '#1B5E7A', '#22B8CF', '#38D9A9', '#FFB020', '#E63599'],
+              ticks:
+                windUnit === 'MS'
+                  ? ['0', '6', '11', '17', '22+ m/s']
+                  : windUnit === 'KT'
+                    ? ['0', '11', '22', '32', '43+ kt']
+                    : ['0', '20', '40', '60', '80+ km/h'],
+            }
+          : {
+              subtitle: 'Índex europeu (EAQI)',
+              colors: ['#4CE6C8', '#A3E635', '#FACC15', '#FB923C', '#EF4444', '#9333EA'],
+              ticks: ['Bona', 'Acceptable', 'Moderada', 'Dolenta', 'Molt dolenta'],
+            };
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="radar-modal-container" onClick={(e) => e.stopPropagation()} style={{ position: 'relative' }}>
-        {/* Full-bleed Map Canvas */}
+        {/* Full-bleed Map Canvas (pointer drag bound ONLY to canvas so floating menus/buttons never get intercepted!) */}
         <div
-          style={{ position: 'relative', flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab' }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
+          style={{ position: 'relative', flex: 1, overflow: 'hidden', touchAction: 'none' }}
           onWheel={(e) => {
             e.preventDefault();
             setZoom((z) => Math.max(4, Math.min(12, z - e.deltaY * 0.002)));
           }}
         >
-          <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+          <canvas
+            ref={canvasRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }}
+          />
 
           {/* Floating Top Header Bar (1:1 Android Apple Weather style) */}
           <div
@@ -907,11 +989,19 @@ export const InteractiveRadarModal: React.FC<{
             gap: 10,
           }}
         >
-          {/* Color Legend */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>{legend.left}</span>
-            <div style={{ flex: 1, height: 5, borderRadius: 999, background: `linear-gradient(90deg, ${legend.colors.join(', ')})` }} />
-            <span style={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>{legend.right}</span>
+          {/* Color Legend (explicit ticks for both Past Radar & Forecast) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.3px', color: 'rgba(255,255,255,0.62)' }}>
+                {legend.subtitle}
+              </span>
+            </div>
+            <div style={{ width: '100%', height: 6, borderRadius: 999, background: `linear-gradient(90deg, ${legend.colors.join(', ')})` }} />
+            <div className="tnum" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'rgba(255,255,255,0.68)' }}>
+              {legend.ticks.map((t) => (
+                <span key={t}>{t}</span>
+              ))}
+            </div>
           </div>
 
           {/* Scrubber + Live/Forecast Pill */}
@@ -1126,16 +1216,20 @@ export const MapLocationPickerModal: React.FC<{
         </div>
 
         <div
-          style={{ position: 'relative', flex: 1, overflow: 'hidden', touchAction: 'none', cursor: 'grab' }}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
+          style={{ position: 'relative', flex: 1, overflow: 'hidden', touchAction: 'none' }}
           onWheel={(e) => {
             e.preventDefault();
             setZoom((z) => Math.max(4, Math.min(13, z - e.deltaY * 0.002)));
           }}
         >
-          <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block' }} />
+          <canvas
+            ref={canvasRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            style={{ width: '100%', height: '100%', display: 'block', cursor: 'grab', touchAction: 'none' }}
+          />
 
           <div
             style={{

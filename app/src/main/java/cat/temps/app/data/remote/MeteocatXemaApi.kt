@@ -99,7 +99,8 @@ class MeteocatXemaApi(
         const val DEFAULT_MAX_DISTANCE_KM = 15.0
         const val MAX_XEMA_ELEVATION_DIFF_METERS = 300
         const val ELEVATION_PENALTY_KM_PER_100M = 4.0
-        const val FRESHNESS_MAX_AGE_SECONDS = 3600L
+        // XEMA publishes 30-min intervals with ~25–45 min Socrata ingestion delay; 90 min avoids false cutoffs
+        const val FRESHNESS_MAX_AGE_SECONDS = 5400L
         private const val PRIMARY_WINDOW_HOURS = 3L
         private const val FALLBACK_WINDOW_HOURS = 6L
 

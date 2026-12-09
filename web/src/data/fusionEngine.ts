@@ -21,7 +21,8 @@ const SHORT_RANGE_HOURS = 48;
 const DEFAULT_PRESSURE_HPA = 1013.25;
 const DEFAULT_VISIBILITY_METERS = 20_000;
 const MAX_XEMA_ELEVATION_DIFF_METERS = 300;
-const FRESHNESS_MAX_AGE_SECONDS = 3600;
+// XEMA publishes 30-min intervals with ~25–45 min Socrata ingestion delay; 90 min avoids false cutoffs
+const FRESHNESS_MAX_AGE_SECONDS = 5400;
 const MAX_CLOCK_SKEW_SECONDS = 600;
 
 function firstNum(...vals: Array<number | null | undefined>): number | null {
@@ -588,13 +589,20 @@ export function fuseWeatherData(params: {
     utcOffsetSeconds,
   );
 
-  // Base current weather
+  // Base current weather: prioritize our high-res fused AROME HD/ECMWF currentHourForecast
+  // over Open-Meteo's raw `current` (which comes from coarse `best_match`), ensuring 100% coherence
+  // between the hero thermometer and the "Ara" hourly slot.
   const curDto = forecast?.current ?? {};
   const curHour = hourly.find((x) => x.isCurrentHour) ?? hourly[0];
   const todayDaily = daily[0];
+  const hasFusedHourlyTemp =
+    curHour !== undefined &&
+    (curHour.modelBreakdown.aromeTemp !== null ||
+      curHour.modelBreakdown.iconTemp !== null ||
+      curHour.modelBreakdown.ecmwfTemp !== null);
 
   const baseCurrent: CurrentWeather = {
-    temperature: firstNum(curDto.temperature_2m, curHour?.temperature) ?? 0,
+    temperature: (hasFusedHourlyTemp ? curHour.temperature : firstNum(curDto.temperature_2m, curHour?.temperature)) ?? 0,
     apparentTemperature: firstNum(curDto.apparent_temperature, curHour?.apparentTemperature) ?? 0,
     conditionWmoCode: Math.round(firstNum(curDto.weather_code, curHour?.weatherCode) ?? 0),
     isDay: (firstNum(curDto.is_day) ?? (curHour?.isDay ? 1 : 0)) === 1,
@@ -673,6 +681,24 @@ export function fuseWeatherData(params: {
     };
   }
 
+  // When live XEMA observation is active, anchor the "Ara" hourly slot to ground-truth
+  // while preserving raw NWP modelBreakdown curves for Meteorologist Mode verification.
+  const syncedHourly = finalCurrent.isXemaOverride
+    ? hourly.map((h) =>
+        h.isCurrentHour
+          ? {
+              ...h,
+              temperature: finalCurrent.temperature,
+              humidityPercent: finalCurrent.humidityPercent,
+              dewPoint: finalCurrent.dewPoint,
+              windSpeedKmh: finalCurrent.windSpeedKmh,
+              windGustsKmh: finalCurrent.windGustsKmh,
+              windDirectionDegrees: finalCurrent.windDirectionDegrees,
+            }
+          : h,
+      )
+    : hourly;
+
   // Clamp today's daily range to current temperature
   if (daily.length > 0) {
     daily[0] = {
@@ -742,7 +768,7 @@ export function fuseWeatherData(params: {
     city: resolvedCity,
     fetchedAtEpochSeconds: nowEpochSeconds,
     current: finalCurrent,
-    hourly,
+    hourly: syncedHourly,
     daily,
     airQuality: aqData,
     xemaTelemetry,
@@ -800,13 +826,28 @@ export function reconcileXemaToggle(bundle: WeatherBundle, enabled: boolean): We
         isXemaOverride: false,
       };
 
-  const upcoming = bundle.hourly.filter((h) => !h.isPastHour).slice(0, SHORT_RANGE_HOURS);
+  const updatedHourly = bundle.hourly.map((h) =>
+    h.isCurrentHour
+      ? {
+          ...h,
+          temperature: updatedCurrent.temperature,
+          humidityPercent: updatedCurrent.humidityPercent,
+          dewPoint: updatedCurrent.dewPoint,
+          windSpeedKmh: updatedCurrent.windSpeedKmh,
+          windGustsKmh: updatedCurrent.windGustsKmh,
+          windDirectionDegrees: updatedCurrent.windDirectionDegrees,
+        }
+      : h,
+  );
+
+  const upcoming = updatedHourly.filter((h) => !h.isPastHour).slice(0, SHORT_RANGE_HOURS);
   const hasArome = upcoming.some((h) => h.modelBreakdown.primarySource === 'AROME_HD');
   const hasIcon = upcoming.some((h) => h.modelBreakdown.primarySource === 'ICON_EU');
 
   return {
     ...bundle,
     current: updatedCurrent,
+    hourly: updatedHourly,
     xemaTelemetry: {
       ...t,
       isActiveOverride: desiredActive,

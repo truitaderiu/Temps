@@ -455,7 +455,7 @@ private fun OverrideStatusBanner(
         xema.isActiveOverride -> Triple(
             TempsColors.AccentGreen,
             "Sensor XEMA aplicat a les dades actuals",
-            "Estació compatible en distància (≤ 15 km), altitud (|Δ| ≤ 300 m) i frescor (≤ 60 min). La pressió es manté normalitzada a nivell del mar (QNH).",
+            "Estació compatible en distància (≤ 15 km), altitud (|Δ| ≤ 300 m) i frescor (≤ 90 min). La pressió es manté normalitzada a nivell del mar (QNH).",
         )
         xema.overrideBlockedReason == XemaOverrideBlockedReason.ALTITUDE_MISMATCH -> {
             val deltaLabel = elevationDifferenceMeters?.let {
@@ -469,7 +469,7 @@ private fun OverrideStatusBanner(
         }
         xema.overrideBlockedReason == XemaOverrideBlockedReason.STALE_READING -> Triple(
             TempsColors.AccentGold,
-            "Darrera lectura de fa > 60 min — es manté el model",
+            "Darrera lectura de fa > 90 min — es manté el model",
             "La lectura del sensor supera el llindar de frescor i no substitueix les condicions actuals.",
         )
         xema.overrideBlockedReason == XemaOverrideBlockedReason.DISABLED_BY_USER -> Triple(

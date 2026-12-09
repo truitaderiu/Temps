@@ -94,7 +94,7 @@ export const XemaTelemetryModal: React.FC<{
         bg: 'rgba(255,159,10,0.14)',
         border: 'rgba(255,159,10,0.34)',
         title: 'Només informatiu · Lectura antiga',
-        body: "L'última observació de l'estació té més de 60 minuts. S'usa el model fusionat.",
+        body: "L'última observació de l'estació té més de 90 minuts. S'usa el model fusionat.",
       };
     }
     if (xema.overrideBlockedReason === 'DISABLED_BY_USER') {

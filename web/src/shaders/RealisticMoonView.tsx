@@ -106,20 +106,252 @@ let sharedMoonImg: HTMLImageElement | null = null;
 let sharedMoonPromise: Promise<HTMLImageElement> | null = null;
 
 function loadMoonImage(): Promise<HTMLImageElement> {
-  if (sharedMoonImg && sharedMoonImg.complete) return Promise.resolve(sharedMoonImg);
+  if (sharedMoonImg && sharedMoonImg.complete && sharedMoonImg.naturalWidth > 0) {
+    return Promise.resolve(sharedMoonImg);
+  }
   if (!sharedMoonPromise) {
     sharedMoonPromise = new Promise((resolve, reject) => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
       img.onload = () => {
-        sharedMoonImg = img;
-        resolve(img);
+        if (img.naturalWidth > 0) {
+          sharedMoonImg = img;
+          resolve(img);
+        } else {
+          sharedMoonPromise = null;
+          reject(new Error('Empty moon texture'));
+        }
       };
-      img.onerror = reject;
-      img.src = './assets/moon_lro_texture.webp';
+      img.onerror = (err) => {
+        sharedMoonPromise = null;
+        reject(err);
+      };
+      img.src = new URL('./assets/moon_lro_texture.webp', document.baseURI).href;
     });
   }
   return sharedMoonPromise;
+}
+
+// Single shared offscreen WebGL renderer so mounting 35+ calendar moons never exhausts
+// browser WebGL context limits (8-16 in Chromium/Helium & Firefox/Zen).
+interface SharedWebGLMoon {
+  canvas: HTMLCanvasElement;
+  gl: WebGLRenderingContext;
+  prog: WebGLProgram;
+  tex: WebGLTexture;
+  texUploaded: boolean;
+  texW: number;
+  texH: number;
+  uMoonTex: WebGLUniformLocation | null;
+  uResolution: WebGLUniformLocation | null;
+  uTexSize: WebGLUniformLocation | null;
+  uRadius: WebGLUniformLocation | null;
+  uPhase: WebGLUniformLocation | null;
+  uShowGlow: WebGLUniformLocation | null;
+}
+
+let sharedRenderer: SharedWebGLMoon | null = null;
+let webglDisabled = false;
+
+function getSharedMoonRenderer(): SharedWebGLMoon | null {
+  if (webglDisabled) return null;
+  if (sharedRenderer) {
+    if (sharedRenderer.gl.isContextLost()) {
+      sharedRenderer = null;
+    } else {
+      return sharedRenderer;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const gl = canvas.getContext('webgl', {
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: true,
+    preserveDrawingBuffer: true,
+  });
+  if (!gl) {
+    webglDisabled = true;
+    return null;
+  }
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    sharedRenderer = null;
+  });
+
+  const compile = (type: number, src: string) => {
+    const s = gl.createShader(type);
+    if (!s) return null;
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+  };
+
+  const vs = compile(gl.VERTEX_SHADER, MOON_VERT);
+  const fs = compile(gl.FRAGMENT_SHADER, MOON_FRAG);
+  if (!vs || !fs) {
+    webglDisabled = true;
+    return null;
+  }
+
+  const prog = gl.createProgram();
+  if (!prog) {
+    webglDisabled = true;
+    return null;
+  }
+  gl.attachShader(prog, vs);
+  gl.attachShader(prog, fs);
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    webglDisabled = true;
+    return null;
+  }
+
+  gl.useProgram(prog);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const pos = gl.getAttribLocation(prog, 'aPos');
+  gl.enableVertexAttribArray(pos);
+  gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+
+  const tex = gl.createTexture();
+  if (!tex) {
+    webglDisabled = true;
+    return null;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+  sharedRenderer = {
+    canvas,
+    gl,
+    prog,
+    tex,
+    texUploaded: false,
+    texW: 512,
+    texH: 256,
+    uMoonTex: gl.getUniformLocation(prog, 'uMoonTex'),
+    uResolution: gl.getUniformLocation(prog, 'uResolution'),
+    uTexSize: gl.getUniformLocation(prog, 'uTexSize'),
+    uRadius: gl.getUniformLocation(prog, 'uRadius'),
+    uPhase: gl.getUniformLocation(prog, 'uPhase'),
+    uShowGlow: gl.getUniformLocation(prog, 'uShowGlow'),
+  };
+  return sharedRenderer;
+}
+
+function drawFallback2d(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  normPhase: number,
+  showAtmosphericGlow: boolean,
+) {
+  ctx.clearRect(0, 0, px, px);
+  const cx = px / 2;
+  const cy = px / 2;
+  const r = px * (showAtmosphericGlow ? 0.415 : 0.475);
+  const illum = 0.5 * (1 - Math.cos(normPhase * 2 * Math.PI));
+
+  if (illum > 0.05 && showAtmosphericGlow) {
+    const g = ctx.createRadialGradient(cx, cy, r * 0.85, cx, cy, px * 0.5);
+    g.addColorStop(0, `rgba(214,228,255,${0.26 * illum})`);
+    g.addColorStop(1, 'rgba(214,228,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, px, px);
+  }
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#1D2940';
+  ctx.fill();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.clip();
+  const waxing = normPhase < 0.5;
+  ctx.fillStyle = '#E6E7E2';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, waxing ? -Math.PI / 2 : Math.PI / 2, waxing ? Math.PI / 2 : (3 * Math.PI) / 2);
+  const k = Math.cos(normPhase * 2 * Math.PI);
+  ctx.ellipse(
+    cx,
+    cy,
+    Math.abs(k) * r,
+    r,
+    0,
+    waxing ? Math.PI / 2 : -Math.PI / 2,
+    waxing ? -Math.PI / 2 : Math.PI / 2,
+    (waxing && k > 0) || (!waxing && k < 0),
+  );
+  ctx.fill();
+  ctx.restore();
+}
+
+function renderMoonTo2dCanvas(
+  target: HTMLCanvasElement,
+  px: number,
+  normPhase: number,
+  showAtmosphericGlow: boolean,
+  img: HTMLImageElement | null,
+) {
+  const ctx2d = target.getContext('2d');
+  if (!ctx2d) return;
+
+  if (!img) {
+    drawFallback2d(ctx2d, px, normPhase, showAtmosphericGlow);
+    return;
+  }
+
+  const renderer = getSharedMoonRenderer();
+  if (!renderer) {
+    drawFallback2d(ctx2d, px, normPhase, showAtmosphericGlow);
+    return;
+  }
+
+  try {
+    const { gl, canvas: off, prog } = renderer;
+    if (off.width !== px || off.height !== px) {
+      off.width = px;
+      off.height = px;
+    }
+
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, renderer.tex);
+
+    if (!renderer.texUploaded) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      renderer.texUploaded = true;
+      renderer.texW = img.naturalWidth || 512;
+      renderer.texH = img.naturalHeight || 256;
+    }
+
+    gl.viewport(0, 0, px, px);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.uniform1i(renderer.uMoonTex, 0);
+    gl.uniform2f(renderer.uResolution, px, px);
+    gl.uniform2f(renderer.uTexSize, renderer.texW, renderer.texH);
+    gl.uniform1f(renderer.uRadius, px * (showAtmosphericGlow ? 0.415 : 0.475));
+    gl.uniform1f(renderer.uPhase, normPhase);
+    gl.uniform1f(renderer.uShowGlow, showAtmosphericGlow ? 1.0 : 0.0);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    ctx2d.clearRect(0, 0, px, px);
+    ctx2d.drawImage(off, 0, 0, px, px);
+  } catch {
+    drawFallback2d(ctx2d, px, normPhase, showAtmosphericGlow);
+  }
 }
 
 export const RealisticMoonView: React.FC<{
@@ -136,101 +368,27 @@ export const RealisticMoonView: React.FC<{
     let cancelled = false;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const px = Math.round(size * dpr);
-    canvas.width = px;
-    canvas.height = px;
-
-    const drawFallback2d = () => {
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.clearRect(0, 0, px, px);
-      const cx = px / 2;
-      const cy = px / 2;
-      const r = px * (showAtmosphericGlow ? 0.415 : 0.475);
-      const illum = 0.5 * (1 - Math.cos(normPhase * 2 * Math.PI));
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = '#1F2B44';
-      ctx.fill();
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.clip();
-      const waxing = normPhase < 0.5;
-      ctx.fillStyle = '#E6E7E2';
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, waxing ? -Math.PI / 2 : Math.PI / 2, waxing ? Math.PI / 2 : (3 * Math.PI) / 2);
-      const k = Math.cos(normPhase * 2 * Math.PI);
-      ctx.ellipse(cx, cy, Math.abs(k) * r, r, 0, waxing ? Math.PI / 2 : -Math.PI / 2, waxing ? -Math.PI / 2 : Math.PI / 2, (waxing && k > 0) || (!waxing && k < 0));
-      ctx.fill();
-      ctx.restore();
-      if (illum > 0.05 && showAtmosphericGlow) {
-        const g = ctx.createRadialGradient(cx, cy, r * 0.9, cx, cy, px * 0.5);
-        g.addColorStop(0, `rgba(214,228,255,${0.2 * illum})`);
-        g.addColorStop(1, 'rgba(214,228,255,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, px, px);
-      }
-    };
-
-    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: true });
-    if (!gl) {
-      drawFallback2d();
-      return;
+    const px = Math.max(16, Math.round(size * dpr));
+    if (canvas.width !== px || canvas.height !== px) {
+      canvas.width = px;
+      canvas.height = px;
     }
 
-    loadMoonImage()
-      .then((img) => {
-        if (cancelled) return;
-        const compile = (type: number, src: string) => {
-          const s = gl.createShader(type);
-          if (!s) return null;
-          gl.shaderSource(s, src);
-          gl.compileShader(s);
-          return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
-        };
-        const vs = compile(gl.VERTEX_SHADER, MOON_VERT);
-        const fs = compile(gl.FRAGMENT_SHADER, MOON_FRAG);
-        if (!vs || !fs) return;
-        const prog = gl.createProgram()!;
-        gl.attachShader(prog, vs);
-        gl.attachShader(prog, fs);
-        gl.linkProgram(prog);
-        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
-        gl.useProgram(prog);
-
-        const buf = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-        const pos = gl.getAttribLocation(prog, 'aPos');
-        gl.enableVertexAttribArray(pos);
-        gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
-
-        const tex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-
-        gl.viewport(0, 0, px, px);
-        gl.clearColor(0, 0, 0, 0);
-        gl.clear(gl.COLOR_BUFFER_BIT);
-
-        gl.uniform1i(gl.getUniformLocation(prog, 'uMoonTex'), 0);
-        gl.uniform2f(gl.getUniformLocation(prog, 'uResolution'), px, px);
-        gl.uniform2f(gl.getUniformLocation(prog, 'uTexSize'), img.naturalWidth || 512, img.naturalHeight || 256);
-        gl.uniform1f(gl.getUniformLocation(prog, 'uRadius'), px * (showAtmosphericGlow ? 0.415 : 0.475));
-        gl.uniform1f(gl.getUniformLocation(prog, 'uPhase'), normPhase);
-        gl.uniform1f(gl.getUniformLocation(prog, 'uShowGlow'), showAtmosphericGlow ? 1.0 : 0.0);
-
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      })
-      .catch(() => {
-        if (!cancelled) drawFallback2d();
-      });
+    // Immediate crisp 2D draw while texture loads so it's never blank/white
+    if (sharedMoonImg && sharedMoonImg.complete && sharedMoonImg.naturalWidth > 0) {
+      renderMoonTo2dCanvas(canvas, px, normPhase, showAtmosphericGlow, sharedMoonImg);
+    } else {
+      renderMoonTo2dCanvas(canvas, px, normPhase, showAtmosphericGlow, null);
+      loadMoonImage()
+        .then((img) => {
+          if (!cancelled) {
+            renderMoonTo2dCanvas(canvas, px, normPhase, showAtmosphericGlow, img);
+          }
+        })
+        .catch(() => {
+          // 2D fallback already painted
+        });
+    }
 
     return () => {
       cancelled = true;
@@ -243,6 +401,8 @@ export const RealisticMoonView: React.FC<{
       style={{
         width: size,
         height: size,
+        minWidth: size,
+        minHeight: size,
         display: 'block',
         flexShrink: 0,
       }}

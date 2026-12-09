@@ -153,6 +153,27 @@ class WeatherFusionEngine {
             locationElevationMeters = locationElevationMeters,
         )
 
+        // When live XEMA observation is active, anchor the "Ara" hourly slot to ground-truth
+        // while keeping raw NWP modelBreakdown curves untouched for Meteorologist Mode.
+        val syncedHourlyForecasts = if (finalCurrent.isXemaOverride) {
+            hourlyForecasts.map { h ->
+                if (h.isCurrentHour) {
+                    h.copy(
+                        temperature = finalCurrent.temperature,
+                        humidityPercent = finalCurrent.humidityPercent,
+                        dewPoint = finalCurrent.dewPoint,
+                        windSpeedKmh = finalCurrent.windSpeedKmh,
+                        windGustsKmh = finalCurrent.windGustsKmh,
+                        windDirectionDegrees = finalCurrent.windDirectionDegrees,
+                    )
+                } else {
+                    h
+                }
+            }
+        } else {
+            hourlyForecasts
+        }
+
         val clampedDailyForecasts = clampTodayDailyToCurrent(
             daily = dailyForecasts,
             currentTemperature = finalCurrent.temperature,
@@ -194,7 +215,7 @@ class WeatherFusionEngine {
             city = resolvedCity,
             fetchedAtEpochSeconds = nowEpochSeconds,
             current = finalCurrent,
-            hourly = hourlyForecasts,
+            hourly = syncedHourlyForecasts,
             daily = clampedDailyForecasts,
             airQuality = airQualityData,
             xemaTelemetry = xemaTelemetry,
@@ -290,6 +311,21 @@ class WeatherFusionEngine {
             )
         }
 
+        val updatedHourly = bundle.hourly.map { h ->
+            if (h.isCurrentHour) {
+                h.copy(
+                    temperature = updatedCurrent.temperature,
+                    humidityPercent = updatedCurrent.humidityPercent,
+                    dewPoint = updatedCurrent.dewPoint,
+                    windSpeedKmh = updatedCurrent.windSpeedKmh,
+                    windGustsKmh = updatedCurrent.windGustsKmh,
+                    windDirectionDegrees = updatedCurrent.windDirectionDegrees,
+                )
+            } else {
+                h
+            }
+        }
+
         val updatedDaily = clampTodayDailyToCurrent(
             daily = bundle.daily,
             currentTemperature = updatedCurrent.temperature,
@@ -297,6 +333,7 @@ class WeatherFusionEngine {
 
         return bundle.copy(
             current = updatedCurrent,
+            hourly = updatedHourly,
             daily = updatedDaily,
             xemaTelemetry = telemetry.copy(
                 isActiveOverride = desiredActive,
@@ -863,7 +900,18 @@ class WeatherFusionEngine {
         fallbackSunsetEpoch: Long,
     ): CurrentWeather {
         val currentDto = forecast.current
-        val temp = currentDto?.temperature2m ?: currentHourForecast?.temperature ?: 0.0
+        // Prioritize our high-res fused AROME HD/ECMWF temperature for `current` when available
+        // so hero and "Ara" never diverge between coarse `best_match` current and AROME HD hourly.
+        val hasFusedHourlyTemp = currentHourForecast != null && (
+            currentHourForecast.modelBreakdown.aromeTemp != null ||
+                currentHourForecast.modelBreakdown.iconTemp != null ||
+                currentHourForecast.modelBreakdown.ecmwfTemp != null
+            )
+        val temp = if (hasFusedHourlyTemp) {
+            currentHourForecast!!.temperature
+        } else {
+            currentDto?.temperature2m ?: currentHourForecast?.temperature ?: 0.0
+        }
         val apparent = currentDto?.apparentTemperature ?: currentHourForecast?.apparentTemperature ?: temp
         val humidity = (currentDto?.relativeHumidity2m ?: currentHourForecast?.humidityPercent ?: 50)
             .coerceIn(0, 100)

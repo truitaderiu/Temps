@@ -188,6 +188,7 @@ export const MoonDetailSheetContent: React.FC<{
           alignItems: 'center',
           gap: 10,
           overflow: 'hidden',
+          flexShrink: 0,
         }}
       >
         <RealisticMoonView phaseFraction={activePoint.phaseFraction} size={156} showAtmosphericGlow />

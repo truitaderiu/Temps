@@ -124,6 +124,16 @@ internal val RadarGlassMenuBg = Color(0xEB101B2E)
 internal val RadarGlassBorder = Color(0x33FFFFFF)
 internal val RadarPinCoreColor = Color(0xFF0A84FF)
 
+private val PrecipRadarLegendColors = listOf(
+    Color(0xFF88DDEE),
+    Color(0xFF38B6FF),
+    Color(0xFF1A6CE8),
+    Color(0xFFFFEE00),
+    Color(0xFFFF8800),
+    Color(0xFFE51937),
+    Color(0xFFD946EF),
+)
+
 private val PrecipLegendColors = listOf(
     Color(0xFF64D2FF),
     Color(0xFF38B6FF),
@@ -131,7 +141,6 @@ private val PrecipLegendColors = listOf(
     Color(0xFFF5C400),
     Color(0xFFFF6B00),
     Color(0xFFE51937),
-    Color(0xFFB428C8),
 )
 
 private val TempLegendColors = listOf(
@@ -976,10 +985,11 @@ fun InteractiveRadarSheet(
                         }
                     }
 
-                    // Dynamic Layer Legend Bar
+                    // Dynamic Layer Legend Bar (distinct scale for past RainViewer radar vs forecast)
                     LayerLegendBar(
                         layer = activeLayer,
                         windUnit = windUnit,
+                        isLiveRadar = activeStep?.isLiveRadar == true,
                     )
                 }
             }
@@ -1158,15 +1168,32 @@ private data class LayerMenuItem(
 private fun LayerLegendBar(
     layer: WeatherMapLayer,
     windUnit: WindUnit,
+    isLiveRadar: Boolean = false,
 ) {
-    val (colors, labels) = remember(layer, windUnit) {
+    val (subtitle, colors, labels) = remember(layer, windUnit, isLiveRadar) {
         when (layer) {
             WeatherMapLayer.PRECIPITATION -> {
-                PrecipLegendColors to listOf("Feble", "Moderada", "Forta", "Intensa")
+                if (isLiveRadar) {
+                    Triple(
+                        "Reflectivitat radar · mm/h",
+                        PrecipRadarLegendColors,
+                        listOf("Feble · 0,2", "Mod. · 2", "Forta · 8", "Torr. · 25", "Calamarsa"),
+                    )
+                } else {
+                    Triple(
+                        "Intensitat prevista · mm/h",
+                        PrecipLegendColors,
+                        listOf("0,1", "1", "5", "15", "30+ mm/h"),
+                    )
+                }
             }
 
             WeatherMapLayer.TEMPERATURE -> {
-                TempLegendColors to listOf("-10°", "0°", "10°", "20°", "30°+")
+                Triple(
+                    "Temperatura (°C)",
+                    TempLegendColors,
+                    listOf("-10°", "0°", "10°", "20°", "30°+"),
+                )
             }
 
             WeatherMapLayer.WIND -> {
@@ -1180,16 +1207,29 @@ private fun LayerLegendBar(
                     val converted = windUnit.convertFromKmh(kmh).roundToInt()
                     if (idx == kmhTicks.lastIndex) "$converted+ $unitTag" else "$converted"
                 }
-                WindLegendColors to formattedTicks
+                Triple("Velocitat del vent ($unitTag)", WindLegendColors, formattedTicks)
             }
 
             WeatherMapLayer.AIR_QUALITY -> {
-                AqiLegendColors to listOf("Bona", "Acceptable", "Moderada", "Dolenta", "Molt dolenta")
+                Triple(
+                    "Índex europeu (EAQI)",
+                    AqiLegendColors,
+                    listOf("Bona", "Acceptable", "Moderada", "Dolenta", "Molt dolenta"),
+                )
             }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            color = TempsColors.TextSecondary.copy(alpha = 0.80f),
+            maxLines = 1,
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()

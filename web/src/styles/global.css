@@ -55,6 +55,9 @@ html, body, #root {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
+.temps-scroll > * {
+  flex-shrink: 0;
+}
 .temps-scroll::-webkit-scrollbar {
   width: 6px;
 }

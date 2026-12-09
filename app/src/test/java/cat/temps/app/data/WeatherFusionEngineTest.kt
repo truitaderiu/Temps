@@ -434,6 +434,8 @@ class WeatherFusionEngineTest {
 
         assertTrue(activeBundle.current.isXemaOverride)
         assertEquals(15.9, activeBundle.current.temperature, 0.001)
+        // "Ara" hourly slot must also anchor to the live XEMA observation
+        assertEquals(15.9, activeBundle.hourly.first { it.isCurrentHour }.temperature, 0.001)
         assertEquals(50, activeBundle.current.humidityPercent)
         assertEquals(10.44, activeBundle.current.windSpeedKmh, 0.001)
         assertEquals(21.96, activeBundle.current.windGustsKmh, 0.001)
@@ -479,9 +481,9 @@ class WeatherFusionEngineTest {
         assertEquals(14.7, disabledBundle.xemaTelemetry!!.modelComparisonTemp!!, 0.001)
         assertEquals("AROME HD 1,5 km → ECMWF", disabledBundle.activeModelSummary)
 
-        // 3. Stale observation (> 60 min) -> Silent fallback to NWP model
+        // 3. Stale observation (> 90 min) -> Silent fallback to NWP model
         val staleMatch = match.copy(
-            observation = freshObs.copy(observationEpochSeconds = bcnNowEpoch - 3900L), // 65 min old
+            observation = freshObs.copy(observationEpochSeconds = bcnNowEpoch - 5700L), // 95 min old
         )
         val staleBundle = engine.fuse(
             city = barcelona,
@@ -632,7 +634,8 @@ class WeatherFusionEngineTest {
             longitude = 0.8406,
             timezone = "Europe/Madrid",
         )
-        val forecast = minimalBarcelonaForecast().copy(
+        val baseForecast = minimalBarcelonaForecast()
+        val forecast = baseForecast.copy(
             elevation = 1600.0,
             current = OpenMeteoCurrentDto(
                 time = bcnNowEpoch,
@@ -650,6 +653,11 @@ class WeatherFusionEngineTest {
                 isDay = 1,
                 uvIndex = 2.0,
                 visibility = 25_000.0,
+            ),
+            hourly = baseForecast.hourly!!.copy(
+                temperature2mAromeHd = List(72) { 4.2 },
+                temperature2mIconEu = List(72) { 4.2 },
+                temperature2mEcmwf = List(72) { 4.2 },
             ),
         )
         val boiStation = XemaStation(
@@ -843,7 +851,7 @@ class WeatherFusionEngineTest {
             ),
             hourly = OpenMeteoHourlyDto(
                 time = times,
-                temperature2mAromeHd = List(72) { 14.8 },
+                temperature2mAromeHd = List(72) { 14.7 },
                 temperature2mIconEu = List(72) { 14.6 },
                 temperature2mEcmwf = List(72) { 14.5 },
                 precipitationAromeHd = List(72) { 0.0 },
