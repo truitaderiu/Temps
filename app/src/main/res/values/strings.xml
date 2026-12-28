@@ -151,6 +151,11 @@
     <string name="city_added">Afegida</string>
     <string name="city_delete">Elimina</string>
     <string name="city_cancel">Cancel·la</string>
+    <string name="cities_edit_list">Edita la llista</string>
+    <string name="cities_done">Fet</string>
+    <string name="cities_reorder_hint">Mantén premut o arrossega ≡ per reordenar</string>
+    <string name="city_deleted_snackbar">%1$s eliminada</string>
+    <string name="action_undo">Desfés</string>
     <string name="menu_more">Més opcions</string>
     <string name="menu_settings">Configuració</string>
     <string name="settings_wind_unit">Unitat del vent</string>

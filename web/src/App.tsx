@@ -359,6 +359,49 @@ export const App: React.FC = () => {
     });
   };
 
+  const handleReorderCities = (orderedIds: string[]) => {
+    setCities((prev) => {
+      if (prev.length <= 1) return prev;
+      const byId = new Map(prev.map((c) => [c.id, c]));
+      const gps = prev.filter((c) => c.isCurrentLocation).map((c) => ({ ...c, sortOrder: -1 }));
+      const moved: SavedCity[] = [];
+      const seen = new Set<string>();
+      for (const id of orderedIds) {
+        const c = byId.get(id);
+        if (c && !c.isCurrentLocation && !seen.has(id)) {
+          seen.add(id);
+          moved.push(c);
+        }
+      }
+      for (const c of prev) {
+        if (!c.isCurrentLocation && !seen.has(c.id)) moved.push(c);
+      }
+      return [...gps, ...moved.map((c, idx) => ({ ...c, sortOrder: idx }))];
+    });
+  };
+
+  const handleRestoreCity = (city: SavedCity, previousOrderedIds: string[]) => {
+    setCities((prev) => {
+      const exists = prev.some((c) => c.id === city.id);
+      const base = exists ? prev : [...prev, city];
+      const byId = new Map(base.map((c) => [c.id, c]));
+      const gps = base.filter((c) => c.isCurrentLocation).map((c) => ({ ...c, sortOrder: -1 }));
+      const ordered: SavedCity[] = [];
+      const seen = new Set<string>();
+      for (const id of previousOrderedIds) {
+        const c = byId.get(id);
+        if (c && !c.isCurrentLocation && !seen.has(id)) {
+          seen.add(id);
+          ordered.push(c);
+        }
+      }
+      for (const c of base) {
+        if (!c.isCurrentLocation && !seen.has(c.id)) ordered.push(c);
+      }
+      return [...gps, ...ordered.map((c, idx) => ({ ...c, sortOrder: idx }))];
+    });
+  };
+
   // Keyboard arrow navigation between cities when no modal is open
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -450,6 +493,8 @@ export const App: React.FC = () => {
           onSelectCity={(id) => setSelectedCityId(id)}
           onAddCity={handleAddSearchCity}
           onDeleteCity={handleDeleteCity}
+          onReorderCities={handleReorderCities}
+          onRestoreCity={handleRestoreCity}
           onSetWindUnit={handleSetWindUnit}
           onToggleXema={handleToggleXema}
           onOpenMapPicker={() => setMapPickerOpen(true)}
@@ -703,6 +748,8 @@ export const App: React.FC = () => {
             onSelectCity={(id) => setSelectedCityId(id)}
             onAddCity={handleAddSearchCity}
             onDeleteCity={handleDeleteCity}
+            onReorderCities={handleReorderCities}
+            onRestoreCity={handleRestoreCity}
             onSetWindUnit={handleSetWindUnit}
             onToggleXema={handleToggleXema}
             onOpenMapPicker={() => {

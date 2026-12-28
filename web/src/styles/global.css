@@ -221,6 +221,78 @@ html, body, #root {
   display: flex;
   align-items: center;
   width: 100%;
+  border-radius: 18px;
+}
+
+.city-card-drag-over {
+  outline: 1.5px solid rgba(90, 200, 250, 0.85);
+  outline-offset: 2px;
+}
+
+.city-card-reorder-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin-left: 6px;
+  flex-shrink: 0;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.city-reorder-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.10);
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.city-reorder-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.city-reorder-btn:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.city-undo-toast {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 16px;
+  z-index: 60;
+  background: rgba(36, 36, 38, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #FFFFFF;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.city-undo-toast button {
+  background: transparent;
+  border: none;
+  color: #5AC8FA;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+  flex-shrink: 0;
 }
 
 .city-card-edit-delete {

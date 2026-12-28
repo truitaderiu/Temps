@@ -553,6 +553,36 @@ class WeatherViewModel(
         }
     }
 
+    fun reorderCities(orderedCityIds: List<String>) {
+        val currentCities = _uiState.value.savedCities
+        if (currentCities.size <= 1) return
+        val byId = currentCities.associateBy { it.id }
+        val gpsCities = currentCities.filter { it.isCurrentLocation }
+        val reorderedRegular = orderedCityIds
+            .mapNotNull { byId[it] }
+            .filter { !it.isCurrentLocation }
+            .distinctBy { it.id }
+        val remainingRegular = currentCities
+            .filter { !it.isCurrentLocation && reorderedRegular.none { r -> r.id == it.id } }
+        val nextList = gpsCities + (reorderedRegular + remainingRegular).mapIndexed { index, city ->
+            city.copy(sortOrder = index)
+        }
+        _uiState.update { it.copy(savedCities = nextList) }
+        viewModelScope.launch {
+            weatherRepository.reorderCities(orderedCityIds)
+        }
+    }
+
+    fun restoreCity(city: SavedCity, previousOrderedIds: List<String>) {
+        viewModelScope.launch {
+            weatherRepository.saveCity(city)
+            if (previousOrderedIds.isNotEmpty()) {
+                weatherRepository.reorderCities(previousOrderedIds)
+            }
+            fetchCityWeather(city, forceRefresh = false)
+        }
+    }
+
     fun setWindUnit(unit: WindUnit) {
         viewModelScope.launch {
             settingsRepository.setWindUnit(unit)

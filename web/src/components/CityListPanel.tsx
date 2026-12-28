@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
   MapPinPlus,
   Minus,
   MoreHorizontal,
@@ -39,6 +42,8 @@ export const CityListPanel: React.FC<{
   onSelectCity: (cityId: string) => void;
   onAddCity: (result: CitySearchResult) => void;
   onDeleteCity: (cityId: string) => void;
+  onReorderCities: (orderedIds: string[]) => void;
+  onRestoreCity: (city: SavedCity, previousOrderedIds: string[]) => void;
   onSetWindUnit: (unit: WindUnit) => void;
   onToggleXema: (enabled: boolean) => void;
   onOpenMapPicker: () => void;
@@ -52,6 +57,8 @@ export const CityListPanel: React.FC<{
   onSelectCity,
   onAddCity,
   onDeleteCity,
+  onReorderCities,
+  onRestoreCity,
   onSetWindUnit,
   onToggleXema,
   onOpenMapPicker,
@@ -62,10 +69,70 @@ export const CityListPanel: React.FC<{
   const [isSearching, setIsSearching] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [undoState, setUndoState] = useState<{ city: SavedCity; previousOrderedIds: string[] } | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const undoTimerRef = useRef<number | undefined>(undefined);
 
   const savedIds = new Set(cities.map((c) => c.id));
-  const hasDeletableCities = cities.length > 1 && cities.some((c) => !c.isCurrentLocation);
+  const regularCities = cities.filter((c) => !c.isCurrentLocation);
+  const hasDeletableCities = cities.length > 1 && regularCities.length > 0;
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
+
+  const triggerDeleteWithUndo = (city: SavedCity) => {
+    if (city.isCurrentLocation || cities.length <= 1) return;
+    const previousOrderedIds = cities.filter((c) => !c.isCurrentLocation).map((c) => c.id);
+    onDeleteCity(city.id);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoState({ city, previousOrderedIds });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoState(null);
+    }, 4500);
+  };
+
+  const handleUndoDelete = () => {
+    if (!undoState) return;
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    onRestoreCity(undoState.city, undoState.previousOrderedIds);
+    setUndoState(null);
+  };
+
+  const moveCityByOffset = (cityId: string, delta: -1 | 1) => {
+    const ids = regularCities.map((c) => c.id);
+    const idx = ids.indexOf(cityId);
+    if (idx < 0) return;
+    const nextIdx = idx + delta;
+    if (nextIdx < 0 || nextIdx >= ids.length) return;
+    const copy = [...ids];
+    const [item] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, item);
+    onReorderCities(copy);
+  };
+
+  const handleDropOnCity = (targetId: string) => {
+    if (!draggedId || draggedId === targetId) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+    const ids = regularCities.map((c) => c.id);
+    const fromIdx = ids.indexOf(draggedId);
+    const toIdx = ids.indexOf(targetId);
+    if (fromIdx >= 0 && toIdx >= 0) {
+      const copy = [...ids];
+      const [item] = copy.splice(fromIdx, 1);
+      copy.splice(toIdx, 0, item);
+      onReorderCities(copy);
+    }
+    setDraggedId(null);
+    setDragOverId(null);
+  };
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -115,14 +182,15 @@ export const CityListPanel: React.FC<{
   }, [query]);
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        background: isSidebar ? 'transparent' : '#000000',
-      }}
-    >
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          height: '100%',
+          background: isSidebar ? 'transparent' : '#000000',
+        }}
+      >
       {/* Top Header */}
       <div
         style={{
@@ -477,10 +545,18 @@ export const CityListPanel: React.FC<{
           )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {isEditing && regularCities.length > 1 && (
+              <div style={{ fontSize: 11.5, color: 'rgba(255,255,255,0.56)', padding: '0 2px 2px' }}>
+                Arrossega una ubicació o fes servir ↑/↓ per reordenar
+              </div>
+            )}
             {cities.map((city) => {
               const bundle = weatherByCityId[city.id];
               const isSelected = city.id === activeCityId;
               const canDelete = !city.isCurrentLocation && cities.length > 1;
+              const canReorder = !city.isCurrentLocation && regularCities.length > 1;
+              const regularIdx = regularCities.findIndex((c) => c.id === city.id);
+              const isDragTarget = dragOverId === city.id && draggedId !== city.id;
               const info = bundle ? mapWmoWeather(bundle.current.conditionWmoCode, bundle.current.isDay) : null;
               const elev = bundle
                 ? computeSolarElevationNormalized(
@@ -494,7 +570,36 @@ export const CityListPanel: React.FC<{
               const localTime = formatTimeInZone(Math.floor(Date.now() / 1000), city.timezone);
 
               return (
-                <div key={city.id} className="city-card-wrapper">
+                <div
+                  key={city.id}
+                  className={`city-card-wrapper${isDragTarget ? ' city-card-drag-over' : ''}`}
+                  draggable={canReorder}
+                  onDragStart={(e) => {
+                    if (!canReorder) return;
+                    setDraggedId(city.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', city.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!canReorder || !draggedId || draggedId === city.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverId !== city.id) setDragOverId(city.id);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverId === city.id) setDragOverId(null);
+                  }}
+                  onDrop={(e) => {
+                    if (!canReorder) return;
+                    e.preventDefault();
+                    handleDropOnCity(city.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedId(null);
+                    setDragOverId(null);
+                  }}
+                  style={{ opacity: draggedId === city.id ? 0.55 : 1 }}
+                >
                   {isEditing && canDelete && (
                     <button
                       type="button"
@@ -502,7 +607,7 @@ export const CityListPanel: React.FC<{
                       aria-label={`Elimina ${city.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onDeleteCity(city.id);
+                        triggerDeleteWithUndo(city);
                       }}
                     >
                       <Minus size={16} strokeWidth={2.6} />
@@ -535,7 +640,7 @@ export const CityListPanel: React.FC<{
                         ? '1.5px solid rgba(255,255,255,0.68)'
                         : '0.5px solid rgba(255,255,255,0.14)',
                       padding: isSidebar ? '12px 14px' : '14px 16px',
-                      cursor: isEditing ? 'default' : 'pointer',
+                      cursor: isEditing ? (canReorder ? 'grab' : 'default') : 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
@@ -590,6 +695,36 @@ export const CityListPanel: React.FC<{
                     </div>
                   </div>
 
+                  {isEditing && canReorder && (
+                    <div className="city-card-reorder-controls">
+                      <button
+                        type="button"
+                        className="city-reorder-btn"
+                        aria-label={`Puja ${city.name}`}
+                        disabled={regularIdx <= 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveCityByOffset(city.id, -1);
+                        }}
+                      >
+                        <ChevronUp size={15} />
+                      </button>
+                      <GripVertical size={14} style={{ opacity: 0.45 }} />
+                      <button
+                        type="button"
+                        className="city-reorder-btn"
+                        aria-label={`Baixa ${city.name}`}
+                        disabled={regularIdx >= regularCities.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveCityByOffset(city.id, 1);
+                        }}
+                      >
+                        <ChevronDown size={15} />
+                      </button>
+                    </div>
+                  )}
+
                   {!isEditing && canDelete && (
                     <button
                       type="button"
@@ -598,7 +733,7 @@ export const CityListPanel: React.FC<{
                       aria-label={`Elimina ${city.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onDeleteCity(city.id);
+                        triggerDeleteWithUndo(city);
                       }}
                     >
                       <Trash2 size={14} />
@@ -614,6 +749,15 @@ export const CityListPanel: React.FC<{
           </div>
         )}
       </div>
+
+      {undoState && (
+        <div className="city-undo-toast" role="status" aria-live="polite">
+          <span>{undoState.city.name} eliminada</span>
+          <button type="button" onClick={handleUndoDelete}>
+            Desfés
+          </button>
+        </div>
+      )}
     </div>
   );
 };

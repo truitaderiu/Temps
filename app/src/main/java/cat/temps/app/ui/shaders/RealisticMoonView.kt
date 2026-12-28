@@ -117,8 +117,7 @@ fun RealisticMoonView(
         // Leave gentle breathing room for the moonlight halo when enabled; fill ~95% when compact.
         val diskRadius = minDim * (if (showAtmosphericGlow) 0.415f else 0.475f)
         val t = if (oscillate) timeSeconds.floatValue else 0f
-        val yawRad = if (oscillate) sin(t * 0.68f) * 0.145f else 0f
-        val pitchRad = if (oscillate) sin(t * 0.43f + 0.7f) * 0.068f else 0f
+        val rollRad = if (oscillate) sin(t * 0.58f) * 0.105f else 0f
 
         val drawn = if (shaderState != null) {
             runCatching {
@@ -130,7 +129,7 @@ fun RealisticMoonView(
                 rs.setFloatUniform("uShowGlow", if (showAtmosphericGlow) 1f else 0f)
                 rs.setFloatUniform("uSkyColor", skyColor.red, skyColor.green, skyColor.blue)
                 rs.setFloatUniform("uSkyBlend", clampedSkyBlend)
-                rs.setFloatUniform("uLibration", yawRad, pitchRad)
+                rs.setFloatUniform("uRoll", rollRad)
                 drawRect(brush = ShaderBrush(rs))
             }.isSuccess
         } else {
@@ -232,7 +231,7 @@ uniform float uPhase;
 uniform float uShowGlow;
 uniform float3 uSkyColor;
 uniform float uSkyBlend;
-uniform float2 uLibration;
+uniform float uRoll;
 
 float luma(float3 c) {
     return dot(c, float3(0.299, 0.587, 0.114));
@@ -245,20 +244,13 @@ half4 main(float2 fragCoord) {
     float r2 = dot(p, p);
     float r = sqrt(r2);
 
+    // Subtle Z-axis (screen-plane) pendular roll; lunar face remains tidally locked
+    float cr = cos(uRoll);
+    float sr = sin(uRoll);
+    float2 pRot = float2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
+
     float phi = uPhase * 6.28318530718;
     float3 L = float3(sin(phi), 0.0, -cos(phi));
-    float ly = uLibration.x * 0.25;
-    float lx = uLibration.y * 0.25;
-    float cyl = cos(ly);
-    float syl = sin(ly);
-    float3 lYaw = float3(L.x * cyl + L.z * syl, L.y, -L.x * syl + L.z * cyl);
-    float cxl = cos(lx);
-    float sxl = sin(lx);
-    float3 lEff = normalize(float3(
-        lYaw.x,
-        lYaw.y * cxl - lYaw.z * sxl,
-        lYaw.y * sxl + lYaw.z * cxl
-    ));
 
     float illuminationFrac = 0.5 * (1.0 - cos(phi));
     float sb = clamp(uSkyBlend, 0.0, 1.0);
@@ -274,8 +266,8 @@ half4 main(float2 fragCoord) {
         float maxCanvasR = (0.5 * min(uResolution.x, uResolution.y)) / radius;
         float distOutside = max(r - 0.98, 0.0);
         // Directional bias toward the illuminated limb for natural phase-aware bloom
-        float2 dir2d = (r > 0.001) ? float2(p.x / r, -p.y / r) : float2(0.0, 0.0);
-        float limbBias = mix(0.68, 1.0, clamp(dot(dir2d, lEff.xy) * 0.5 + 0.5, 0.0, 1.0));
+        float2 dir2d = (r > 0.001) ? float2(pRot.x / r, -pRot.y / r) : float2(0.0, 0.0);
+        float limbBias = mix(0.68, 1.0, clamp(dot(dir2d, L.xy) * 0.5 + 0.5, 0.0, 1.0));
         float directionalWeight = mix(limbBias, 1.0, illuminationFrac);
 
         float softAura = exp(-distOutside * 6.2) * 0.30 + exp(-distOutside * 14.0) * 0.18;
@@ -290,29 +282,13 @@ half4 main(float2 fragCoord) {
     float effectiveDiskAlpha = 0.0;
     if (diskAlpha > 0.001) {
         // Clamp radially inside 0.9995 so AA edge pixels stay cleanly on the unit hemisphere
-        float2 pSafe = (r > 0.9995) ? (p / r) * 0.9995 : p;
+        float2 pSafe = (r > 0.9995) ? (pRot / r) * 0.9995 : pRot;
         float nz = sqrt(max(0.0, 1.0 - dot(pSafe, pSafe)));
         float3 N = normalize(float3(pSafe.x, -pSafe.y, nz));
 
-        // Rotate surface normal for subtle 3D lunar libration in dedicated view
-        float cy = cos(uLibration.x);
-        float sy = sin(uLibration.x);
-        float3 nYaw = float3(
-            N.x * cy + N.z * sy,
-            N.y,
-            -N.x * sy + N.z * cy
-        );
-        float cx = cos(uLibration.y);
-        float sx = sin(uLibration.y);
-        float3 nTex = float3(
-            nYaw.x,
-            nYaw.y * cx - nYaw.z * sx,
-            nYaw.y * sx + nYaw.z * cx
-        );
-
         // Orthographic sphere normal -> equirectangular UV centered on Earth-facing near side
-        float lon = atan(nTex.x, nTex.z);
-        float lat = asin(clamp(nTex.y, -1.0, 1.0));
+        float lon = atan(N.x, N.z);
+        float lat = asin(clamp(N.y, -1.0, 1.0));
         float u = clamp(0.5 + lon / 6.28318530718, 0.001, 0.999);
         float v = clamp(0.5 - lat / 3.14159265359, 0.001, 0.999);
         float2 texCoord = float2(u * uTexSize.x, v * uTexSize.y);
@@ -331,11 +307,11 @@ half4 main(float2 fragCoord) {
         float lDown  = luma(uMoonTex.eval(clamp(texCoord + float2(0.0, 1.2), float2(0.0), uTexSize - 1.0)).rgb);
         float lUp    = luma(uMoonTex.eval(clamp(texCoord - float2(0.0, 1.2), float2(0.0), uTexSize - 1.0)).rgb);
 
-        float rawMu0 = dot(N, lEff);
+        float rawMu0 = dot(N, L);
         float terminatorZone = exp(-rawMu0 * rawMu0 * 14.0);
         float3 bumpN = normalize(N + float3((lLeft - lRight) * 0.42, (lDown - lUp) * 0.42, 0.0) * terminatorZone);
 
-        float mu0 = dot(bumpN, lEff);
+        float mu0 = dot(bumpN, L);
         float mu = max(N.z, 0.02);
 
         // Soft solar angular penumbra across the terminator

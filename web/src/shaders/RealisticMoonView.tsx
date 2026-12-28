@@ -18,7 +18,7 @@ uniform float uPhase;
 uniform float uShowGlow;
 uniform vec3 uSkyColor;
 uniform float uSkyBlend;
-uniform vec2 uLibration;
+uniform float uRoll;
 
 float luma(vec3 c) {
   return dot(c, vec3(0.299, 0.587, 0.114));
@@ -31,20 +31,13 @@ void main() {
   vec2 p = (fragCoord - center) / radius;
   float r = length(p);
 
+  // Subtle Z-axis (screen-plane) pendular roll; lunar face remains tidally locked
+  float cr = cos(uRoll);
+  float sr = sin(uRoll);
+  vec2 pRot = vec2(p.x * cr - p.y * sr, p.x * sr + p.y * cr);
+
   float phi = uPhase * 6.28318530718;
   vec3 L = vec3(sin(phi), 0.0, -cos(phi));
-  float ly = uLibration.x * 0.25;
-  float lx = uLibration.y * 0.25;
-  float cyl = cos(ly);
-  float syl = sin(ly);
-  vec3 lYaw = vec3(L.x * cyl + L.z * syl, L.y, -L.x * syl + L.z * cyl);
-  float cxl = cos(lx);
-  float sxl = sin(lx);
-  vec3 lEff = normalize(vec3(
-    lYaw.x,
-    lYaw.y * cxl - lYaw.z * sxl,
-    lYaw.y * sxl + lYaw.z * cxl
-  ));
 
   float illuminationFrac = 0.5 * (1.0 - cos(phi));
   float sb = clamp(uSkyBlend, 0.0, 1.0);
@@ -57,8 +50,8 @@ void main() {
   if (uShowGlow > 0.5) {
     float maxCanvasR = (0.5 * min(uResolution.x, uResolution.y)) / radius;
     float distOutside = max(r - 0.98, 0.0);
-    vec2 dir2d = (r > 0.001) ? vec2(p.x / r, -p.y / r) : vec2(0.0);
-    float limbBias = mix(0.68, 1.0, clamp(dot(dir2d, lEff.xy) * 0.5 + 0.5, 0.0, 1.0));
+    vec2 dir2d = (r > 0.001) ? vec2(pRot.x / r, -pRot.y / r) : vec2(0.0);
+    float limbBias = mix(0.68, 1.0, clamp(dot(dir2d, L.xy) * 0.5 + 0.5, 0.0, 1.0));
     float directionalWeight = mix(limbBias, 1.0, illuminationFrac);
     float softAura = exp(-distOutside * 6.2) * 0.30 + exp(-distOutside * 14.0) * 0.18;
     float edgeFade = 1.0 - smoothstep(max(1.02, maxCanvasR * 0.72), max(1.05, maxCanvasR - 0.01), r);
@@ -70,28 +63,12 @@ void main() {
   vec3 diskColor = vec3(0.0);
   float effectiveDiskAlpha = 0.0;
   if (diskAlpha > 0.001) {
-    vec2 pSafe = (r > 0.9995) ? (p / r) * 0.9995 : p;
+    vec2 pSafe = (r > 0.9995) ? (pRot / r) * 0.9995 : pRot;
     float nz = sqrt(max(0.0, 1.0 - dot(pSafe, pSafe)));
     vec3 N = normalize(vec3(pSafe.x, -pSafe.y, nz));
 
-    // Rotate surface normal for subtle 3D lunar libration in dedicated view
-    float cy = cos(uLibration.x);
-    float sy = sin(uLibration.x);
-    vec3 nYaw = vec3(
-      N.x * cy + N.z * sy,
-      N.y,
-      -N.x * sy + N.z * cy
-    );
-    float cx = cos(uLibration.y);
-    float sx = sin(uLibration.y);
-    vec3 nTex = vec3(
-      nYaw.x,
-      nYaw.y * cx - nYaw.z * sx,
-      nYaw.y * sx + nYaw.z * cx
-    );
-
-    float lon = atan(nTex.x, nTex.z);
-    float lat = asin(clamp(nTex.y, -1.0, 1.0));
+    float lon = atan(N.x, N.z);
+    float lat = asin(clamp(N.y, -1.0, 1.0));
     float u = clamp(0.5 + lon / 6.28318530718, 0.001, 0.999);
     float v = clamp(0.5 - lat / 3.14159265359, 0.001, 0.999);
 
@@ -106,11 +83,11 @@ void main() {
     float lDown  = luma(texture2D(uMoonTex, clamp(vec2(u, v + stepUv.y), 0.001, 0.999)).rgb);
     float lUp    = luma(texture2D(uMoonTex, clamp(vec2(u, v - stepUv.y), 0.001, 0.999)).rgb);
 
-    float rawMu0 = dot(N, lEff);
+    float rawMu0 = dot(N, L);
     float terminatorZone = exp(-rawMu0 * rawMu0 * 14.0);
     vec3 bumpN = normalize(N + vec3((lLeft - lRight) * 0.42, (lDown - lUp) * 0.42, 0.0) * terminatorZone);
 
-    float mu0 = dot(bumpN, lEff);
+    float mu0 = dot(bumpN, L);
     float mu = max(N.z, 0.02);
     float sunMask = smoothstep(-0.065, 0.095, mu0);
     float posMu0 = max(mu0, 0.0);
@@ -196,7 +173,7 @@ interface SharedWebGLMoon {
   uShowGlow: WebGLUniformLocation | null;
   uSkyColor: WebGLUniformLocation | null;
   uSkyBlend: WebGLUniformLocation | null;
-  uLibration: WebGLUniformLocation | null;
+  uRoll: WebGLUniformLocation | null;
 }
 
 let sharedRenderer: SharedWebGLMoon | null = null;
@@ -295,7 +272,7 @@ function getSharedMoonRenderer(): SharedWebGLMoon | null {
     uShowGlow: gl.getUniformLocation(prog, 'uShowGlow'),
     uSkyColor: gl.getUniformLocation(prog, 'uSkyColor'),
     uSkyBlend: gl.getUniformLocation(prog, 'uSkyBlend'),
-    uLibration: gl.getUniformLocation(prog, 'uLibration'),
+    uRoll: gl.getUniformLocation(prog, 'uRoll'),
   };
   return sharedRenderer;
 }
@@ -372,8 +349,7 @@ function renderMoonTo2dCanvas(
   img: HTMLImageElement | null,
   skyTintRgb: [number, number, number],
   skyBlend: number,
-  yawRad: number,
-  pitchRad: number,
+  rollRad: number,
 ) {
   const ctx2d = target.getContext('2d');
   if (!ctx2d) return;
@@ -419,7 +395,7 @@ function renderMoonTo2dCanvas(
     gl.uniform1f(renderer.uShowGlow, showAtmosphericGlow ? 1.0 : 0.0);
     gl.uniform3f(renderer.uSkyColor, skyTintRgb[0], skyTintRgb[1], skyTintRgb[2]);
     gl.uniform1f(renderer.uSkyBlend, Math.max(0, Math.min(1, skyBlend)));
-    gl.uniform2f(renderer.uLibration, yawRad, pitchRad);
+    gl.uniform1f(renderer.uRoll, rollRad);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -466,24 +442,23 @@ export const RealisticMoonView: React.FC<{
     }
 
     const skyColor: [number, number, number] = [skyR, skyG, skyB];
-    const renderAt = (img: HTMLImageElement | null, yaw: number, pitch: number) => {
-      renderMoonTo2dCanvas(canvas, px, normPhase, showAtmosphericGlow, img, skyColor, clampedSkyBlend, yaw, pitch);
+    const renderAt = (img: HTMLImageElement | null, roll: number) => {
+      renderMoonTo2dCanvas(canvas, px, normPhase, showAtmosphericGlow, img, skyColor, clampedSkyBlend, roll);
     };
 
     const motionMq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const startLoopIfAllowed = (img: HTMLImageElement) => {
       if (cancelled) return;
       if (!oscillate || motionMq?.matches) {
-        renderAt(img, 0, 0);
+        renderAt(img, 0);
         return;
       }
       const startMs = performance.now();
       const tick = (nowMs: number) => {
         if (cancelled) return;
         const t = (nowMs - startMs) / 1000;
-        const yaw = Math.sin(t * 0.68) * 0.145;
-        const pitch = Math.sin(t * 0.43 + 0.7) * 0.068;
-        renderAt(img, yaw, pitch);
+        const roll = Math.sin(t * 0.58) * 0.105;
+        renderAt(img, roll);
         rafId = window.requestAnimationFrame(tick);
       };
       rafId = window.requestAnimationFrame(tick);
@@ -502,14 +477,14 @@ export const RealisticMoonView: React.FC<{
 
     // Immediate crisp 2D draw while texture loads so it's never blank/white
     if (sharedMoonImg && sharedMoonImg.complete && sharedMoonImg.naturalWidth > 0) {
-      renderAt(sharedMoonImg, 0, 0);
+      renderAt(sharedMoonImg, 0);
       if (oscillate) startLoopIfAllowed(sharedMoonImg);
     } else {
-      renderAt(null, 0, 0);
+      renderAt(null, 0);
       loadMoonImage()
         .then((img) => {
           if (!cancelled) {
-            renderAt(img, 0, 0);
+            renderAt(img, 0);
             if (oscillate) startLoopIfAllowed(img);
           }
         })
