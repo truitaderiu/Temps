@@ -1,5 +1,8 @@
 package cat.temps.app.ui.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -107,6 +110,20 @@ fun CityListScreen(
     val focusManager = LocalFocusManager.current
     val savedIds = remember(uiState.savedCities) { uiState.savedCities.map { it.id }.toSet() }
 
+    val foregroundLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        viewModel.onLocationPermissionResult(granted)
+    }
+
+    val backgroundLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.onBackgroundLocationPermissionResult(granted)
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -187,6 +204,8 @@ fun CityListScreen(
                     SettingsOverflowMenu(
                         expanded = menuExpanded,
                         settings = uiState.settings,
+                        hasLocationPermission = uiState.hasLocationPermission,
+                        hasBackgroundLocationPermission = uiState.hasBackgroundLocationPermission,
                         onDismiss = { menuExpanded = false },
                         onSelectWindUnit = { unit ->
                             viewModel.setWindUnit(unit)
@@ -194,6 +213,19 @@ fun CityListScreen(
                         },
                         onToggleXema = { enabled ->
                             viewModel.setXemaOverrideEnabled(enabled)
+                        },
+                        onRequestForegroundLocation = {
+                            menuExpanded = false
+                            foregroundLocationLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                ),
+                            )
+                        },
+                        onRequestBackgroundLocation = {
+                            menuExpanded = false
+                            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                         },
                     )
                 }
@@ -354,14 +386,18 @@ fun CityListScreen(
 private fun SettingsOverflowMenu(
     expanded: Boolean,
     settings: UserSettings,
+    hasLocationPermission: Boolean,
+    hasBackgroundLocationPermission: Boolean,
     onDismiss: () -> Unit,
     onSelectWindUnit: (WindUnit) -> Unit,
     onToggleXema: (Boolean) -> Unit,
+    onRequestForegroundLocation: () -> Unit,
+    onRequestBackgroundLocation: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF14223D),
+        containerColor = Color(0xFF1C1C1E),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.width(260.dp),
     ) {
@@ -445,6 +481,66 @@ private fun SettingsOverflowMenu(
                     uncheckedTrackColor = Color.White.copy(alpha = 0.18f),
                 ),
             )
+        }
+
+        if (!hasLocationPermission || !hasBackgroundLocationPermission) {
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (!hasLocationPermission) {
+                            onRequestForegroundLocation()
+                        } else {
+                            onRequestBackgroundLocation()
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text(
+                        text = stringResource(
+                            if (!hasLocationPermission) {
+                                R.string.settings_location_enable_title
+                            } else {
+                                R.string.settings_bg_location_title
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = TempsColors.AccentCyan,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(
+                            if (!hasLocationPermission) {
+                                R.string.settings_location_enable_desc
+                            } else {
+                                R.string.settings_bg_location_desc
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                        ),
+                        color = TempsColors.TextSecondary,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.NearMe,
+                    contentDescription = null,
+                    tint = TempsColors.AccentCyan,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

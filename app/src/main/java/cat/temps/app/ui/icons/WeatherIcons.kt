@@ -24,6 +24,8 @@ enum class TempsMetricIcon(@DrawableRes val drawableRes: Int) {
     PRECIP(R.drawable.ic_metric_precip),
     AQI(R.drawable.ic_metric_aqi),
     SUN(R.drawable.ic_metric_sun),
+    SUNRISE(R.drawable.ic_metric_sunrise),
+    SUNSET(R.drawable.ic_metric_sunset),
     XEMA_SENSOR(R.drawable.ic_xema_sensor),
 }
 

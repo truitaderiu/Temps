@@ -49,9 +49,11 @@ export const BentoGridSection: React.FC<{
   bundle: WeatherBundle;
   windUnit: WindUnit;
   radarTimeline: RadarTimeline | null;
+  skyMidRgb: [number, number, number];
+  moonSkyBlend: number;
   onOpenRadar: () => void;
   onOpenSheet: (sheet: AppleDetailSheet) => void;
-}> = ({ bundle, windUnit, radarTimeline, onOpenRadar, onOpenSheet }) => {
+}> = ({ bundle, windUnit, radarTimeline, skyMidRgb, moonSkyBlend, onOpenRadar, onOpenSheet }) => {
   const current = bundle.current;
   const today = bundle.daily[0];
   const tz = bundle.city.timezone;
@@ -74,74 +76,9 @@ export const BentoGridSection: React.FC<{
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Pair 1: Radar + Air Quality (stacked on mobile, 2-col on tablet/desktop) */}
+      {/* Pair 1: Air Quality + Radar (stacked on mobile, 2-col on tablet/desktop) */}
       <div className="bento-full-pair">
-        {/* #4 — Radar Map Card */}
-        <GlassCard onClick={onOpenRadar} padding="12px">
-          <GlassCardHeader
-            title="MAPA DE PRECIPITACIÓ"
-            icon={<CloudRain size={13} />}
-            trailing={
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'rgba(255,255,255,0.56)' }}>
-                Amplia el radar <Maximize2 size={11} />
-              </span>
-            }
-          />
-          <div
-            style={{
-              position: 'relative',
-              marginTop: 10,
-              height: 192,
-              borderRadius: 12,
-              overflow: 'hidden',
-              border: '0.5px solid rgba(255,255,255,0.10)',
-              flex: 1,
-            }}
-          >
-            <MiniRadarPreview
-              latitude={bundle.city.latitude}
-              longitude={bundle.city.longitude}
-              radarTimeline={radarTimeline}
-            />
-            <div
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 0,
-                padding: '18px 12px 10px',
-                background: 'linear-gradient(180deg, transparent, rgba(8,16,30,0.82))',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <span style={{ fontSize: 12.5, lineHeight: '16px', fontWeight: 500, color: '#FFFFFF' }}>
-                {nextHourPrecipMm >= 0.1
-                  ? `${formatPrecipMm(nextHourPrecipMm)} previstos la pròxima hora.`
-                  : 'Sense precipitació prevista a curt termini.'}
-              </span>
-              <span
-                className="tnum"
-                style={{
-                  fontSize: 11,
-                  fontWeight: 500,
-                  color: 'rgba(255,255,255,0.88)',
-                  background: 'rgba(10,20,36,0.74)',
-                  border: '0.5px solid rgba(255,255,255,0.12)',
-                  borderRadius: 999,
-                  padding: '4px 9px',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                24 h: {formatPrecipMm(next24hPrecipMm)}
-              </span>
-            </div>
-          </div>
-        </GlassCard>
-
-        {/* #5 — Air Quality Card */}
+        {/* #4 — Air Quality Card */}
         <GlassCard onClick={() => onOpenSheet('AIR_QUALITY')}>
           <GlassCardHeader
             title="QUALITAT DE L'AIRE"
@@ -208,32 +145,83 @@ export const BentoGridSection: React.FC<{
             </>
           )}
         </GlassCard>
+
+        {/* #5 — Radar Map Card */}
+        <GlassCard onClick={onOpenRadar} padding="12px">
+          <GlassCardHeader
+            title="MAPA DE PRECIPITACIÓ"
+            icon={<CloudRain size={13} />}
+            trailing={
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'rgba(255,255,255,0.56)' }}>
+                Amplia el radar <Maximize2 size={11} />
+              </span>
+            }
+          />
+          <div
+            style={{
+              position: 'relative',
+              marginTop: 10,
+              height: 192,
+              borderRadius: 12,
+              overflow: 'hidden',
+              border: '0.5px solid rgba(255,255,255,0.10)',
+              flex: 1,
+            }}
+          >
+            <MiniRadarPreview
+              latitude={bundle.city.latitude}
+              longitude={bundle.city.longitude}
+              radarTimeline={radarTimeline}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                padding: '18px 12px 10px',
+                background: 'linear-gradient(180deg, transparent, rgba(8,16,30,0.82))',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <span style={{ fontSize: 12.5, lineHeight: '16px', fontWeight: 500, color: '#FFFFFF' }}>
+                {nextHourPrecipMm >= 0.1
+                  ? `${formatPrecipMm(nextHourPrecipMm)} previstos la pròxima hora.`
+                  : 'Sense precipitació prevista a curt termini.'}
+              </span>
+              <span
+                className="tnum"
+                style={{
+                  fontSize: 11,
+                  fontWeight: 500,
+                  color: 'rgba(255,255,255,0.88)',
+                  background: 'rgba(10,20,36,0.74)',
+                  border: '0.5px solid rgba(255,255,255,0.12)',
+                  borderRadius: 999,
+                  padding: '4px 9px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                24 h: {formatPrecipMm(next24hPrecipMm)}
+              </span>
+            </div>
+          </div>
+        </GlassCard>
       </div>
 
-      {/* Pair 2: Moon + Wind (stacked on mobile, 2-col on tablet/desktop) */}
-      <div className="bento-full-pair">
-        {/* #6 — Moon Card */}
-        <MoonFullWidthCard bundle={bundle} onClick={() => onOpenSheet('MOON')} />
-
-        {/* #7 — Wind Card */}
+      {/* Interleaved iOS 18 Bento Grid (matches Android 2-col on mobile, 3 balanced 4-col rows on tablet/desktop) */}
+      <div className="bento-interleaved-grid">
+        {/* #6 — Wind Card (spans full width on mobile, 2 cols on tablet/desktop) */}
         <WindFullWidthCard
+          className="bento-span-wide"
           windSpeedKmh={current.windSpeedKmh}
           windGustsKmh={current.windGustsKmh}
           windDirectionDegrees={current.windDirectionDegrees}
           windUnit={windUnit}
           onClick={() => onOpenSheet('WIND')}
-        />
-      </div>
-
-      {/* 8 Compact Bento Metric Cards (2-col on mobile, 4-col on tablet/desktop) */}
-      <div className="bento-metrics-grid">
-        {/* Sun Cycle */}
-        <SunCycleCard
-          sunriseEpoch={sunriseEpoch}
-          sunsetEpoch={sunsetEpoch}
-          isDaylight={isDaylight}
-          timezone={tz}
-          onClick={() => onOpenSheet('SUN')}
         />
 
         {/* UV Index */}
@@ -242,6 +230,15 @@ export const BentoGridSection: React.FC<{
           upcoming24h={upcoming24h}
           timezone={tz}
           onClick={() => onOpenSheet('UV_INDEX')}
+        />
+
+        {/* Sun Cycle */}
+        <SunCycleCard
+          sunriseEpoch={sunriseEpoch}
+          sunsetEpoch={sunsetEpoch}
+          isDaylight={isDaylight}
+          timezone={tz}
+          onClick={() => onOpenSheet('SUN')}
         />
 
         {/* Feels Like */}
@@ -264,8 +261,52 @@ export const BentoGridSection: React.FC<{
           </div>
         </GlassCard>
 
+        {/* Precipitation */}
+        <GlassCard onClick={() => onOpenSheet('PRECIPITATION')} style={{ minHeight: 174 }}>
+          <GlassCardHeader title="PRECIPITACIÓ" icon={<CloudRain size={13} />} />
+          <div className="tnum" style={{ fontSize: 30, marginTop: 6 }}>{formatPrecipMm(last24hPrecipMm)}</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600, color: 'rgba(255,255,255,0.9)' }}>en les últimes 24 h</div>
+          <div style={{ flex: 1 }} />
+          <div className="tnum" style={{ fontSize: 12, lineHeight: '16px', color: 'rgba(238,245,255,0.80)' }}>
+            {next24hPrecipMm >= 0.2
+              ? `Es preveuen ${formatPrecipMm(next24hPrecipMm)} en les pròximes 24 h.`
+              : "No s'espera pluja en les pròximes 24 h."}
+          </div>
+        </GlassCard>
+
+        {/* #9 — Moon Card (spans full width on mobile, 2 cols on tablet/desktop) */}
+        <MoonFullWidthCard
+          className="bento-span-wide"
+          bundle={bundle}
+          skyMidRgb={skyMidRgb}
+          moonSkyBlend={moonSkyBlend}
+          onClick={() => onOpenSheet('MOON')}
+        />
+
+        {/* Visibility (clean typographic, no spectral bar) */}
+        <GlassCard onClick={() => onOpenSheet('VISIBILITY')} style={{ minHeight: 172 }}>
+          <GlassCardHeader title="VISIBILITAT" icon={<Eye size={13} />} />
+          <div className="tnum" style={{ fontSize: 32, marginTop: 6 }}>
+            {formatVisibilityKm(current.visibilityMeters)}
+          </div>
+          <div style={{ flex: 1 }} />
+          <div style={{ fontSize: 12, lineHeight: '16px', color: 'rgba(238,245,255,0.80)' }}>
+            {visibilitySummary(current.visibilityMeters)}
+          </div>
+        </GlassCard>
+
+        {/* Humidity (clean typographic, no spectral bar) */}
+        <GlassCard onClick={() => onOpenSheet('HUMIDITY')} style={{ minHeight: 172 }}>
+          <GlassCardHeader title="HUMITAT" icon={<Droplets size={13} />} />
+          <div className="tnum" style={{ fontSize: 34, marginTop: 6 }}>{current.humidityPercent}%</div>
+          <div style={{ flex: 1 }} />
+          <div className="tnum" style={{ fontSize: 12, lineHeight: '16px', color: 'rgba(238,245,255,0.80)' }}>
+            El punt de rosada ara és de {Math.round(current.dewPoint)}°.
+          </div>
+        </GlassCard>
+
         {/* Averages (Mitjanes) */}
-        <GlassCard onClick={() => onOpenSheet('AVERAGES')} style={{ minHeight: 174 }}>
+        <GlassCard onClick={() => onOpenSheet('AVERAGES')} style={{ minHeight: 176 }}>
           <GlassCardHeader title="MITJANES" icon={<TrendingUp size={13} />} />
           {!bundle.climateAverages ? (
             <>
@@ -304,53 +345,6 @@ export const BentoGridSection: React.FC<{
           )}
         </GlassCard>
 
-        {/* Precipitation */}
-        <GlassCard onClick={() => onOpenSheet('PRECIPITATION')} style={{ minHeight: 174 }}>
-          <GlassCardHeader title="PRECIPITACIÓ" icon={<CloudRain size={13} />} />
-          <div className="tnum" style={{ fontSize: 30, marginTop: 6 }}>{formatPrecipMm(last24hPrecipMm)}</div>
-          <div style={{ fontSize: 13.5, fontWeight: 600, color: 'rgba(255,255,255,0.9)' }}>en les últimes 24 h</div>
-          <div style={{ flex: 1 }} />
-          <div className="tnum" style={{ fontSize: 12, lineHeight: '16px', color: 'rgba(238,245,255,0.80)' }}>
-            {next24hPrecipMm >= 0.2
-              ? `Es preveuen ${formatPrecipMm(next24hPrecipMm)} en les pròximes 24 h.`
-              : "No s'espera pluja en les pròximes 24 h."}
-          </div>
-        </GlassCard>
-
-        {/* Visibility */}
-        <GlassCard onClick={() => onOpenSheet('VISIBILITY')} style={{ minHeight: 174 }}>
-          <GlassCardHeader title="VISIBILITAT" icon={<Eye size={13} />} />
-          <div className="tnum" style={{ fontSize: 32, marginTop: 6 }}>
-            {formatVisibilityKm(current.visibilityMeters)}
-          </div>
-          <div style={{ marginTop: 10 }}>
-            <SpectralIndicatorBar
-              fraction={current.visibilityMeters / 24000}
-              colors={['#8E9BB0', '#8CC5FF', '#FFFFFF']}
-            />
-          </div>
-          <div style={{ flex: 1 }} />
-          <div style={{ fontSize: 12, lineHeight: '16px', color: 'rgba(238,245,255,0.80)' }}>
-            {visibilitySummary(current.visibilityMeters)}
-          </div>
-        </GlassCard>
-
-        {/* Humidity */}
-        <GlassCard onClick={() => onOpenSheet('HUMIDITY')} style={{ minHeight: 176 }}>
-          <GlassCardHeader title="HUMITAT" icon={<Droplets size={13} />} />
-          <div className="tnum" style={{ fontSize: 34, marginTop: 6 }}>{current.humidityPercent}%</div>
-          <div style={{ marginTop: 10 }}>
-            <SpectralIndicatorBar
-              fraction={current.humidityPercent / 100}
-              colors={['rgba(100,210,255,0.45)', '#5AC8FA', '#0A84FF']}
-            />
-          </div>
-          <div style={{ flex: 1 }} />
-          <div className="tnum" style={{ fontSize: 12, lineHeight: '16px', color: 'rgba(238,245,255,0.80)' }}>
-            El punt de rosada ara és de {Math.round(current.dewPoint)}°.
-          </div>
-        </GlassCard>
-
         {/* Pressure */}
         <PressureCard
           pressureHpa={current.pressureHpa}
@@ -363,7 +357,13 @@ export const BentoGridSection: React.FC<{
 };
 
 // --- Sub-cards ---
-const MoonFullWidthCard: React.FC<{ bundle: WeatherBundle; onClick: () => void }> = ({ bundle, onClick }) => {
+const MoonFullWidthCard: React.FC<{
+  bundle: WeatherBundle;
+  skyMidRgb: [number, number, number];
+  moonSkyBlend: number;
+  className?: string;
+  onClick: () => void;
+}> = ({ bundle, skyMidRgb, moonSkyBlend, className, onClick }) => {
   const moon = bundle.moonData;
   const tz = bundle.city.timezone;
   const now = Math.floor(Date.now() / 1000);
@@ -398,7 +398,7 @@ const MoonFullWidthCard: React.FC<{ bundle: WeatherBundle; onClick: () => void }
         : `${moon.daysUntilFullMoon} dies`;
 
   return (
-    <GlassCard onClick={onClick}>
+    <GlassCard className={className} onClick={onClick}>
       <GlassCardHeader title={title} icon={<Moon size={13} />} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, flex: 1 }}>
         <div style={{ flex: 1.35, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -409,7 +409,13 @@ const MoonFullWidthCard: React.FC<{ bundle: WeatherBundle; onClick: () => void }
           <MetricRow label="Pròxima lluna plena" value={nextFull} />
         </div>
         <div style={{ flex: 0.85, display: 'flex', justifyContent: 'center' }}>
-          <RealisticMoonView phaseFraction={moon?.phaseFraction ?? 0.5} size={104} showAtmosphericGlow />
+          <RealisticMoonView
+            phaseFraction={moon?.phaseFraction ?? 0.5}
+            size={104}
+            showAtmosphericGlow
+            skyTintRgb={skyMidRgb}
+            skyBlendStrength={moonSkyBlend}
+          />
         </div>
       </div>
     </GlassCard>
@@ -421,14 +427,15 @@ const WindFullWidthCard: React.FC<{
   windGustsKmh: number;
   windDirectionDegrees: number;
   windUnit: WindUnit;
+  className?: string;
   onClick: () => void;
-}> = ({ windSpeedKmh, windGustsKmh, windDirectionDegrees, windUnit, onClick }) => {
+}> = ({ windSpeedKmh, windGustsKmh, windDirectionDegrees, windUnit, className, onClick }) => {
   const normDeg = ((windDirectionDegrees % 360) + 360) % 360;
   const downwindDeg = (normDeg + 180) % 360;
   const unitLabel = windUnitLabel(windUnit);
 
   return (
-    <GlassCard onClick={onClick}>
+    <GlassCard className={className} onClick={onClick}>
       <GlassCardHeader title="VENT" icon={<Wind size={13} />} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 10, flex: 1 }}>
         <div style={{ flex: 1.3, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -523,6 +530,35 @@ const SunCycleCard: React.FC<{
   const sunX = frac * 160;
   const sunY = 30 - Math.sin((frac - 0.25) * 2 * Math.PI) * 20;
 
+  const { belowLeftD, aboveD, aboveFillD, belowRightD } = useMemo(() => {
+    const steps = 60;
+    const bl: string[] = [];
+    const ab: string[] = [];
+    const br: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const x = t * 160;
+      const y = 30 - Math.sin((t - 0.25) * 2 * Math.PI) * 20;
+      const pt = `${x.toFixed(1)} ${y.toFixed(1)}`;
+      if (t <= 0.25) {
+        bl.push(bl.length === 0 ? `M ${pt}` : `L ${pt}`);
+      }
+      if (t >= 0.25 && t <= 0.75) {
+        ab.push(ab.length === 0 ? `M ${pt}` : `L ${pt}`);
+      }
+      if (t >= 0.75) {
+        br.push(br.length === 0 ? `M ${pt}` : `L ${pt}`);
+      }
+    }
+    const abovePath = ab.join(' ');
+    return {
+      belowLeftD: bl.join(' '),
+      aboveD: abovePath,
+      aboveFillD: `${abovePath} L 120 30 L 40 30 Z`,
+      belowRightD: br.join(' '),
+    };
+  }, []);
+
   return (
     <GlassCard onClick={onClick} style={{ minHeight: 176 }}>
       <GlassCardHeader
@@ -533,13 +569,24 @@ const SunCycleCard: React.FC<{
         {formatTimeInZone(isDaylight ? sunsetEpoch : sunriseEpoch, timezone)}
       </div>
       <svg viewBox="0 0 160 52" style={{ width: '100%', height: 52, marginTop: 4 }}>
+        <defs>
+          <linearGradient id="sunArcStroke" x1="40" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#FF9F0A" />
+            <stop offset="50%" stopColor="#FFD60A" />
+            <stop offset="100%" stopColor="#FF9F0A" />
+          </linearGradient>
+          <linearGradient id="sunArcFill" x1="0" y1="10" x2="0" y2="30" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="rgba(255,214,10,0.28)" />
+            <stop offset="100%" stopColor="rgba(255,214,10,0)" />
+          </linearGradient>
+        </defs>
         <line x1="0" y1="30" x2="160" y2="30" stroke="rgba(255,255,255,0.28)" strokeWidth="1" />
         {/* Below horizon segments */}
-        <path d="M 0 50 Q 20 50 40 30" fill="none" stroke="rgba(255,255,255,0.24)" strokeWidth="2" />
-        <path d="M 120 30 Q 140 50 160 50" fill="none" stroke="rgba(255,255,255,0.24)" strokeWidth="2" />
+        <path d={belowLeftD} fill="none" stroke="rgba(255,255,255,0.24)" strokeWidth="2" strokeLinecap="round" />
+        <path d={belowRightD} fill="none" stroke="rgba(255,255,255,0.24)" strokeWidth="2" strokeLinecap="round" />
         {/* Above horizon golden arc */}
-        <path d="M 40 30 Q 80 -10 120 30 Z" fill="rgba(255,214,10,0.18)" />
-        <path d="M 40 30 Q 80 -10 120 30" fill="none" stroke="#FFD60A" strokeWidth="2.4" strokeLinecap="round" />
+        <path d={aboveFillD} fill="url(#sunArcFill)" />
+        <path d={aboveD} fill="none" stroke="url(#sunArcStroke)" strokeWidth="2.4" strokeLinecap="round" />
         <circle cx={sunX} cy={sunY} r="7" fill={isDaylight ? 'rgba(255,214,10,0.36)' : 'rgba(90,200,250,0.28)'} />
         <circle cx={sunX} cy={sunY} r="3.5" fill={isDaylight ? '#FFFFFF' : '#DCEBFF'} />
       </svg>

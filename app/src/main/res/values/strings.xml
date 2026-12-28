@@ -216,6 +216,11 @@
     <string name="permission_location_desc">Permet l\'accés a la ubicació per mostrar el temps local i l\'estació XEMA més propera.</string>
     <string name="permission_location_allow">Permet la ubicació</string>
     <string name="permission_location_skip">Cerca una ciutat manualment</string>
+    <string name="settings_bg_location_title">Ubicació en segon pla</string>
+    <string name="settings_bg_location_desc">Activa «Permet sempre» perquè el giny actualitzi la ubicació automàticament.</string>
+    <string name="settings_bg_location_action">Configura</string>
+    <string name="settings_location_enable_title">Activa la ubicació</string>
+    <string name="settings_location_enable_desc">Mostra el temps del lloc on ets automàticament.</string>
     <string name="empty_cities_title">Cap ciutat desada</string>
     <string name="empty_cities_desc">Cerca el teu municipi o activa la ubicació per començar.</string>
 
@@ -249,7 +254,7 @@
     <string name="sun_daylight_active">Llum solar activa</string>
     <string name="sun_night_phase">Fase nocturna</string>
     <string name="aqi_no_data">Dades de qualitat de l\'aire no disponibles.</string>
-    <string name="sheet_day_summary">Màx. %1$d° · Mín. %2$d°</string>
+    <string name="sheet_day_summary">Màx. %1$d°  Mín. %2$d°</string>
     <string name="sheet_no_hourly_data">No hi ha dades horàries detallades per a aquest dia.</string>
     <string name="sheet_precip_prob_badge">Prob. %1$d%%</string>
     <string name="sheet_aqi_unavailable">Qualitat de l\'aire horària disponible fins a 5 dies.</string>

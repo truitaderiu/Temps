@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import cat.temps.app.TempsApplication
 import cat.temps.app.data.repository.WeatherRepositoryImpl
+import cat.temps.app.domain.repository.LocationProvider
 import java.util.concurrent.TimeUnit
 
 /**
@@ -28,7 +29,11 @@ class WeatherSyncWorker(
         val container = application.appContainer
 
         if (container.locationProvider.hasLocationPermission()) {
-            container.locationProvider.getCurrentCoordinates().onSuccess { coords ->
+            container.locationProvider.getCurrentCoordinates(
+                highAccuracy = false,
+                maxAgeMs = LocationProvider.BACKGROUND_MAX_AGE_MS,
+                maxLastKnownAgeMs = LocationProvider.BACKGROUND_MAX_LAST_KNOWN_AGE_MS,
+            ).onSuccess { coords ->
                 container.weatherRepository.upsertCurrentLocationCity(
                     latitude = coords.latitude,
                     longitude = coords.longitude,

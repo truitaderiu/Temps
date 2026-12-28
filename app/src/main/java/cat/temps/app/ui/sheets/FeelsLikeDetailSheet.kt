@@ -238,11 +238,11 @@ internal fun FeelsLikeDetailContent(
             GlassDivider()
             SheetInfoRow(
                 label = "Rang de sensació",
-                value = "Màx. ${feelsMax.roundToInt()}° · Mín. ${feelsMin.roundToInt()}°",
+                value = "Màx. ${feelsMax.roundToInt()}°  Mín. ${feelsMin.roundToInt()}°",
             )
             SheetInfoRow(
                 label = "Rang real",
-                value = "Màx. ${realMax.roundToInt()}° · Mín. ${realMin.roundToInt()}°",
+                value = "Màx. ${realMax.roundToInt()}°  Mín. ${realMin.roundToInt()}°",
                 valueColor = TempsColors.TextSecondary,
             )
         }

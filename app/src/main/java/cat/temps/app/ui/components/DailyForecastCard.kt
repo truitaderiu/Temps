@@ -29,8 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cat.temps.app.R
@@ -105,19 +108,45 @@ private fun DailyForecastRow(
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val dayLabelText = if (isToday) stringResource(R.string.today) else day.dayLabel
+        val dayNum = WeatherFormatting.dayNumberFromIso(day.dateIso)
         Text(
-            text = if (isToday) stringResource(R.string.today) else day.dayLabel,
+            text = buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        fontSize = 17.5.sp,
+                        fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
+                        color = TempsColors.TextPrimary,
+                    ),
+                ) {
+                    append(dayLabelText)
+                }
+                if (dayNum.isNotEmpty()) {
+                    append(" ")
+                    withStyle(
+                        SpanStyle(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.52f),
+                            fontFeatureSettings = "tnum",
+                        ),
+                    ) {
+                        append(dayNum)
+                    }
+                }
+            },
             style = MaterialTheme.typography.titleMedium.copy(
-                fontSize = 18.sp,
+                fontSize = 17.5.sp,
                 fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = TempsColors.TextPrimary,
-            modifier = Modifier.width(54.dp),
+            modifier = Modifier.width(68.dp),
             maxLines = 1,
+            softWrap = false,
         )
 
         Column(
-            modifier = Modifier.width(46.dp),
+            modifier = Modifier.width(42.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             WeatherConditionIcon(
@@ -155,7 +184,7 @@ private fun DailyForecastRow(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 10.dp)
+                .padding(horizontal = 8.dp)
                 .height(14.dp),
             contentAlignment = Alignment.Center,
         ) {

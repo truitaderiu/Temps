@@ -164,18 +164,7 @@ fun HeroHeader(
                     )
                 }
 
-                Text(
-                    text = stringResource(conditionRes),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                        shadow = HeroTextShadow,
-                    ),
-                    color = TempsColors.TextPrimary.copy(alpha = 0.95f),
-                    textAlign = TextAlign.Center,
-                )
-
-                // iOS 18 conditional "Sensació de X°" subtle line ONLY when |apparent - actual| >= 2.0°C
+                // iOS 18 conditional "Sensació de X°" subtle line directly under hero temperature
                 if (showFeelsLikeLine) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
@@ -192,7 +181,19 @@ fun HeroHeader(
                         color = Color.White.copy(alpha = 0.84f),
                         textAlign = TextAlign.Center,
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                 }
+
+                Text(
+                    text = stringResource(conditionRes),
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                        shadow = HeroTextShadow,
+                    ),
+                    color = TempsColors.TextPrimary.copy(alpha = 0.95f),
+                    textAlign = TextAlign.Center,
+                )
 
                 if (today != null) {
                     Spacer(modifier = Modifier.height(3.dp))

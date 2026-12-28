@@ -372,6 +372,13 @@ export function formatShortCatalanWeekday(dateIso: string): string {
   return labels[dow] ?? '';
 }
 
+export function dayNumberFromIso(dateIso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateIso);
+  if (!match) return '';
+  const n = Number(match[3]);
+  return Number.isFinite(n) && n > 0 ? String(n) : '';
+}
+
 export function todayHoursFor(
   hourly: HourlyForecast[],
   todayDateIso: string | undefined,
@@ -381,6 +388,115 @@ export function todayHoursFor(
   const target = todayDateIso || localDateIsoInZone(Math.floor(Date.now() / 1000), timezone);
   const matching = hourly.filter((h) => localDateIsoInZone(h.epochSeconds, timezone) === target);
   return matching.length > 0 ? matching : hourly.slice(0, 24);
+}
+
+export function hourlyStripHours(
+  hourly: HourlyForecast[],
+  todayDateIso: string | undefined,
+  timezone: string,
+  futureHours = 24,
+): HourlyForecast[] {
+  if (hourly.length === 0) return [];
+  let nowIdx = hourly.findIndex((h) => h.isCurrentHour);
+  if (nowIdx < 0) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const fallbackIdx = hourly.findIndex((h) => h.epochSeconds >= nowSec - 1800);
+    nowIdx = fallbackIdx >= 0 ? fallbackIdx : 0;
+  }
+  const target = todayDateIso || localDateIsoInZone(Math.floor(Date.now() / 1000), timezone);
+  const todayStartIdx = hourly.findIndex((h) => localDateIsoInZone(h.epochSeconds, timezone) === target);
+  const startIdx = todayStartIdx >= 0 && todayStartIdx <= nowIdx ? todayStartIdx : nowIdx;
+  const endExclusive = Math.min(hourly.length, nowIdx + futureHours + 1);
+  const slice = hourly.slice(startIdx, endExclusive);
+  return slice.length > 0 ? slice : hourly.slice(0, Math.min(hourly.length, futureHours + 1));
+}
+
+export type HourlyStripSlot =
+  | {
+      kind: 'hour';
+      epochSeconds: number;
+      forecast: HourlyForecast;
+      isNow: boolean;
+      isPast: boolean;
+      isDayBoundary: boolean;
+    }
+  | {
+      kind: 'sun';
+      epochSeconds: number;
+      isSunrise: boolean;
+      isPast: boolean;
+    };
+
+export function buildHourlyStripSlots(
+  hourly: HourlyForecast[],
+  daily: DailyForecast[],
+  todayDateIso: string | undefined,
+  timezone: string,
+  futureHours = 24,
+  nowEpochSeconds = Math.floor(Date.now() / 1000),
+): HourlyStripSlot[] {
+  const stripHours = hourlyStripHours(hourly, todayDateIso, timezone, futureHours);
+  if (stripHours.length === 0) return [];
+
+  const hasExplicitNow = stripHours.some((h) => h.isCurrentHour);
+  const nowIdx = hasExplicitNow
+    ? stripHours.findIndex((h) => h.isCurrentHour)
+    : Math.max(0, stripHours.findIndex((h) => h.epochSeconds >= nowEpochSeconds - 1800));
+
+  const seen = new Set<string>();
+  const sunEvents: Array<{ epochSeconds: number; isSunrise: boolean }> = [];
+  for (const day of daily.slice(0, 2)) {
+    if (day.sunriseEpochSeconds > 0) {
+      const key = `r_${day.sunriseEpochSeconds}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        sunEvents.push({ epochSeconds: day.sunriseEpochSeconds, isSunrise: true });
+      }
+    }
+    if (day.sunsetEpochSeconds > 0) {
+      const key = `s_${day.sunsetEpochSeconds}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        sunEvents.push({ epochSeconds: day.sunsetEpochSeconds, isSunrise: false });
+      }
+    }
+  }
+  sunEvents.sort((a, b) => a.epochSeconds - b.epochSeconds);
+
+  const slots: HourlyStripSlot[] = [];
+  for (let i = 0; i < stripHours.length; i++) {
+    const hour = stripHours[i];
+    const isNow = hasExplicitNow ? hour.isCurrentHour : i === nowIdx;
+    const isPast = hour.isPastHour || (!isNow && i < nowIdx);
+    const isDayBoundary =
+      i > nowIdx &&
+      localDateIsoInZone(stripHours[i - 1].epochSeconds, timezone) !==
+        localDateIsoInZone(hour.epochSeconds, timezone);
+
+    slots.push({
+      kind: 'hour',
+      epochSeconds: hour.epochSeconds,
+      forecast: hour,
+      isNow,
+      isPast,
+      isDayBoundary,
+    });
+
+    const nextEpoch = i + 1 < stripHours.length ? stripHours[i + 1].epochSeconds : null;
+    if (nextEpoch !== null) {
+      for (const ev of sunEvents) {
+        if (ev.epochSeconds >= hour.epochSeconds && ev.epochSeconds < nextEpoch) {
+          slots.push({
+            kind: 'sun',
+            epochSeconds: ev.epochSeconds,
+            isSunrise: ev.isSunrise,
+            isPast: ev.epochSeconds < nowEpochSeconds,
+          });
+        }
+      }
+    }
+  }
+  return slots;
 }
 
 export function upcomingHoursFor(hourly: HourlyForecast[], count = 24): HourlyForecast[] {

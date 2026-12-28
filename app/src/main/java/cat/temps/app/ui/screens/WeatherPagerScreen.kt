@@ -360,7 +360,6 @@ private fun CityWeatherPage(
                     }
                 }
                 val compactHeaderAlpha = ((collapseProgress - 0.45f) / 0.45f).coerceIn(0f, 1f)
-                val maskStrength = (0.14f + 0.86f * collapseProgress).coerceIn(0.14f, 1f)
                 val todayDaily = bundle.daily.firstOrNull()
                 val conditionText = stringResource(
                     WmoWeatherMapper.descriptionResFor(bundle.current.conditionWmoCode)
@@ -397,6 +396,7 @@ private fun CityWeatherPage(
                             HourlyForecastCard(
                                 cityId = city.id,
                                 hourly = bundle.hourly,
+                                daily = bundle.daily,
                                 todayDateIso = todayDaily?.dateIso,
                                 timezone = bundle.city.timezone,
                                 windUnit = windUnit,
@@ -416,6 +416,9 @@ private fun CityWeatherPage(
                                 },
                                 onHeaderClick = {
                                     onOpenDetailSheet(AppleDetailSheet.TEMPERATURE, 0, null)
+                                },
+                                onSunEventClick = {
+                                    onOpenDetailSheet(AppleDetailSheet.SUN, 0, null)
                                 },
                             )
                         }
@@ -452,6 +455,7 @@ private fun CityWeatherPage(
 
                     // Sky-matched translucent vertical mask + pinned compact Hero header (1:1 Apple Weather)
                     val maskHeight = topInset + 24.dp + (58.dp * collapseProgress)
+                    val maskStrength = collapseProgress.coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -459,9 +463,9 @@ private fun CityWeatherPage(
                             .height(maskHeight)
                             .background(
                                 Brush.verticalGradient(
-                                    0.0f to palette.navBarFill.copy(alpha = 0.96f * maskStrength),
-                                    0.58f to palette.navBarFill.copy(alpha = 0.86f * maskStrength),
-                                    0.84f to palette.navBarFill.copy(alpha = 0.42f * maskStrength),
+                                    0.0f to palette.navBarFill.copy(alpha = 0.68f * maskStrength),
+                                    0.55f to palette.navBarFill.copy(alpha = 0.44f * maskStrength),
+                                    0.85f to palette.navBarFill.copy(alpha = 0.14f * maskStrength),
                                     1.0f to Color.Transparent,
                                 )
                             ),

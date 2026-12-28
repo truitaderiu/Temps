@@ -184,11 +184,11 @@ internal fun AveragesDetailContent(
         GlassDivider()
         SheetInfoRow(
             label = "Avui (previsió)",
-            value = "Màx. ${todayMax.roundToInt()}° · Mín. ${todayMin.roundToInt()}°",
+            value = "Màx. ${todayMax.roundToInt()}°  Mín. ${todayMin.roundToInt()}°",
         )
         SheetInfoRow(
             label = "Mitjana històrica",
-            value = "Màx. ${climate.todayNormalHigh.roundToInt()}° · Mín. ${climate.todayNormalLow.roundToInt()}°",
+            value = "Màx. ${climate.todayNormalHigh.roundToInt()}°  Mín. ${climate.todayNormalLow.roundToInt()}°",
             valueColor = TempsColors.TextSecondary,
         )
     }

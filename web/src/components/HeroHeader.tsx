@@ -111,6 +111,23 @@ export const HeroHeader: React.FC<{
             <span>°</span>
           </div>
 
+          {showFeelsLike && (
+            <div
+              className="tnum"
+              style={{
+                fontSize: 16,
+                lineHeight: '22px',
+                fontWeight: 500,
+                color: 'rgba(255,255,255,0.84)',
+                textShadow: HERO_SHADOW,
+                marginTop: 2,
+                marginBottom: 2,
+              }}
+            >
+              Sensació de {Math.round(current.apparentTemperature)}°
+            </div>
+          )}
+
           <div
             style={{
               fontSize: 20,
@@ -122,22 +139,6 @@ export const HeroHeader: React.FC<{
           >
             {condition}
           </div>
-
-          {showFeelsLike && (
-            <div
-              className="tnum"
-              style={{
-                fontSize: 16,
-                lineHeight: '22px',
-                fontWeight: 500,
-                color: 'rgba(255,255,255,0.84)',
-                textShadow: HERO_SHADOW,
-                marginTop: 2,
-              }}
-            >
-              Sensació de {Math.round(current.apparentTemperature)}°
-            </div>
-          )}
 
           {today && (
             <div

@@ -444,7 +444,7 @@ export const DetailSheetModal: React.FC<{
                       </span>
                       <div style={{ paddingBottom: 3 }}>
                         <div className="tnum" style={{ fontSize: 13, fontWeight: 500, color: 'rgba(238,245,255,0.82)' }}>
-                          Màx.: {Math.round(selectedDay?.tempMax ?? 0)}°  Mín.: {Math.round(selectedDay?.tempMin ?? 0)}°
+                          Màx. {Math.round(selectedDay?.tempMax ?? 0)}°  Mín. {Math.round(selectedDay?.tempMin ?? 0)}°
                         </div>
                         {activeHour && (
                           <div className="tnum" style={{ fontSize: 12, color: 'rgba(255,255,255,0.56)' }}>

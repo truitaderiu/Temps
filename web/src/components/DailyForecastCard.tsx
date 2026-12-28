@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Calendar } from 'lucide-react';
 import type { DailyForecast } from '../domain/models';
-import { tempToThermalColor, weatherIconUrl } from '../domain/formatting';
+import { dayNumberFromIso, tempToThermalColor, weatherIconUrl } from '../domain/formatting';
 import { GlassCard, GlassCardHeader, GlassDivider } from './GlassCard';
 
 export const DailyForecastCard: React.FC<{
@@ -35,6 +35,7 @@ export const DailyForecastCard: React.FC<{
 
       {visibleDays.map((day, idx) => {
         const isToday = idx === 0;
+        const dayNum = dayNumberFromIso(day.dateIso);
         const startFrac = Math.max(0, Math.min(1, (day.tempMin - globalMin) / globalSpan));
         const endFrac = Math.max(startFrac, Math.min(1, (day.tempMax - globalMin) / globalSpan));
         const widthPct = Math.max(5, (endFrac - startFrac) * 100);
@@ -64,19 +65,33 @@ export const DailyForecastCard: React.FC<{
             >
               <span
                 style={{
-                  width: 54,
+                  width: 68,
                   fontSize: 17.5,
                   fontWeight: isToday ? 600 : 500,
                   color: '#FFFFFF',
                   flexShrink: 0,
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {isToday ? 'Avui' : day.dayLabel}
+                {dayNum && (
+                  <span
+                    className="tnum"
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      color: 'rgba(255,255,255,0.52)',
+                      marginLeft: 4,
+                    }}
+                  >
+                    {dayNum}
+                  </span>
+                )}
               </span>
 
               <div
                 style={{
-                  width: 46,
+                  width: 42,
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
@@ -123,7 +138,7 @@ export const DailyForecastCard: React.FC<{
               <div
                 style={{
                   flex: 1,
-                  margin: '0 10px',
+                  margin: '0 8px',
                   height: 14,
                   position: 'relative',
                   display: 'flex',

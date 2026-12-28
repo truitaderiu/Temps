@@ -31,6 +31,25 @@ enum class WeatherMetricType(@StringRes val labelRes: Int) {
     AIR_QUALITY(R.string.metric_air_quality),
 }
 
+sealed interface HourlyStripSlot {
+    val epochSeconds: Long
+
+    data class Hour(
+        val forecast: HourlyForecast,
+        val isNow: Boolean,
+        val isPast: Boolean,
+        val isDayBoundary: Boolean,
+    ) : HourlyStripSlot {
+        override val epochSeconds: Long get() = forecast.epochSeconds
+    }
+
+    data class SunEvent(
+        override val epochSeconds: Long,
+        val isSunrise: Boolean,
+        val isPast: Boolean,
+    ) : HourlyStripSlot
+}
+
 object WeatherFormatting {
     private val catalanLocale: Locale = Locale.forLanguageTag("ca-ES")
     private val timeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", catalanLocale)
@@ -107,6 +126,104 @@ object WeatherFormatting {
             Instant.ofEpochSecond(it.epochSeconds).atZone(zone).toLocalDate() == targetDate
         }
         return if (matching.isNotEmpty()) matching else hourly.take(24)
+    }
+
+    /**
+     * Returns today's calendar hours starting at 00:00 (so earlier hours remain inspectable)
+     * continuing through "Ara" and up to [futureHours] hours ahead (crossing into tomorrow).
+     */
+    fun hourlyStripHours(
+        hourly: List<HourlyForecast>,
+        todayDateIso: String?,
+        timezone: String,
+        futureHours: Int = 24,
+    ): List<HourlyForecast> {
+        if (hourly.isEmpty()) return emptyList()
+        val zone = safeZoneId(timezone)
+        val nowIdx = hourly.indexOfFirst { it.isCurrentHour }.takeIf { it >= 0 }
+            ?: Instant.now().epochSecond.let { nowSec ->
+                hourly.indexOfFirst { it.epochSeconds >= nowSec - 1800L }.coerceAtLeast(0)
+            }
+        val targetDate = todayDateIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: Instant.now().atZone(zone).toLocalDate()
+        val todayStartIdx = hourly.indexOfFirst {
+            Instant.ofEpochSecond(it.epochSeconds).atZone(zone).toLocalDate() == targetDate
+        }
+        val startIdx = if (todayStartIdx in 0..nowIdx) todayStartIdx else nowIdx
+        val endExclusive = (nowIdx + futureHours + 1).coerceAtMost(hourly.size)
+        val slice = hourly.subList(startIdx, endExclusive)
+        return if (slice.isNotEmpty()) slice else hourly.take((futureHours + 1).coerceAtMost(hourly.size))
+    }
+
+    /**
+     * Builds the hourly forecast strip interleaving exact sunrise/sunset event columns
+     * from [daily] (today and tomorrow) between the enclosing hourly slots.
+     */
+    fun buildHourlyStripSlots(
+        hourly: List<HourlyForecast>,
+        daily: List<DailyForecast>,
+        todayDateIso: String?,
+        timezone: String,
+        futureHours: Int = 24,
+        nowEpochSeconds: Long = Instant.now().epochSecond,
+    ): List<HourlyStripSlot> {
+        val stripHours = hourlyStripHours(hourly, todayDateIso, timezone, futureHours)
+        if (stripHours.isEmpty()) return emptyList()
+
+        val zone = safeZoneId(timezone)
+        val hasExplicitNow = stripHours.any { it.isCurrentHour }
+        val nowIdx = if (hasExplicitNow) {
+            stripHours.indexOfFirst { it.isCurrentHour }
+        } else {
+            stripHours.indexOfFirst { it.epochSeconds >= nowEpochSeconds - 1800L }.coerceAtLeast(0)
+        }
+
+        val sunEvents = daily.take(2).flatMap { day ->
+            buildList {
+                if (day.sunriseEpochSeconds > 0L) add(day.sunriseEpochSeconds to true)
+                if (day.sunsetEpochSeconds > 0L) add(day.sunsetEpochSeconds to false)
+            }
+        }
+            .distinctBy { it.first to it.second }
+            .sortedBy { it.first }
+
+        val slots = ArrayList<HourlyStripSlot>(stripHours.size + sunEvents.size)
+        for (i in stripHours.indices) {
+            val hour = stripHours[i]
+            val isNow = if (hasExplicitNow) hour.isCurrentHour else i == nowIdx
+            val isPast = hour.isPastHour || (!isNow && i < nowIdx)
+            val isDayBoundary = if (i > nowIdx) {
+                val prevDate = Instant.ofEpochSecond(stripHours[i - 1].epochSeconds).atZone(zone).toLocalDate()
+                val curDate = Instant.ofEpochSecond(hour.epochSeconds).atZone(zone).toLocalDate()
+                curDate != prevDate
+            } else {
+                false
+            }
+            slots.add(
+                HourlyStripSlot.Hour(
+                    forecast = hour,
+                    isNow = isNow,
+                    isPast = isPast,
+                    isDayBoundary = isDayBoundary,
+                ),
+            )
+
+            val nextEpoch = stripHours.getOrNull(i + 1)?.epochSeconds
+            if (nextEpoch != null) {
+                for ((eventEpoch, isSunrise) in sunEvents) {
+                    if (eventEpoch in hour.epochSeconds until nextEpoch) {
+                        slots.add(
+                            HourlyStripSlot.SunEvent(
+                                epochSeconds = eventEpoch,
+                                isSunrise = isSunrise,
+                                isPast = eventEpoch < nowEpochSeconds,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        return slots
     }
 
     fun upcomingHours(

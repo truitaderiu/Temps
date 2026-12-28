@@ -1,5 +1,6 @@
 package cat.temps.app.widget
 
+import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
@@ -7,8 +8,10 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -66,10 +69,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cat.temps.app.TempsApplication
 import cat.temps.app.domain.model.SavedCity
 import cat.temps.app.domain.model.WeatherBundle
+import cat.temps.app.domain.repository.LocationProvider
 import cat.temps.app.ui.theme.TempsColors
 import cat.temps.app.ui.theme.TempsTheme
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +150,7 @@ class TempsWidgetConfigActivity : ComponentActivity() {
                     isSmallWidget = isSmallWidget,
                     initialConfig = initialConfig,
                     savedCitiesFlow = appContainer.weatherRepository.observeSavedCities(),
+                    locationProvider = appContainer.locationProvider,
                     onLoadBundle = { selectedCityId, cities ->
                         val cached = TempsWidgetRenderer.loadWeatherForWidget(
                             context = applicationContext,
@@ -215,6 +222,7 @@ private fun WidgetConfigScreen(
     isSmallWidget: Boolean,
     initialConfig: WidgetInstanceConfig,
     savedCitiesFlow: kotlinx.coroutines.flow.Flow<List<SavedCity>>,
+    locationProvider: LocationProvider,
     onLoadBundle: suspend (cityId: String?, cities: List<SavedCity>) -> WeatherBundle?,
     onSave: suspend (WidgetInstanceConfig) -> Unit,
     onCancel: () -> Unit,
@@ -228,6 +236,19 @@ private fun WidgetConfigScreen(
     var previewWallpaper by remember { mutableStateOf(PreviewWallpaper.SUNSET) }
     var previewBundle by remember { mutableStateOf<WeatherBundle?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+    var hasForegroundLocation by remember { mutableStateOf(locationProvider.hasLocationPermission()) }
+    var hasBackgroundLocation by remember { mutableStateOf(locationProvider.hasBackgroundLocationPermission()) }
+
+    val bgLocationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasBackgroundLocation = granted || locationProvider.hasBackgroundLocationPermission()
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasForegroundLocation = locationProvider.hasLocationPermission()
+        hasBackgroundLocation = locationProvider.hasBackgroundLocationPermission()
+    }
 
     LaunchedEffect(selectedCityId, savedCities) {
         previewBundle = withContext(Dispatchers.IO) {
@@ -483,6 +504,60 @@ private fun WidgetConfigScreen(
                                 isGps = false,
                                 selected = selectedCityId == city.id,
                                 onClick = { selectedCityId = city.id },
+                            )
+                        }
+                    }
+
+                    if (selectedCityId == null && hasForegroundLocation && !hasBackgroundLocation) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(ConfigAccentBlue.copy(alpha = 0.14f))
+                                .border(
+                                    1.dp,
+                                    ConfigAccentBlue.copy(alpha = 0.35f),
+                                    RoundedCornerShape(16.dp),
+                                )
+                                .clickable {
+                                    bgLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MyLocation,
+                                contentDescription = null,
+                                tint = ConfigAccentBlue,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ubicació en segon pla",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.5.sp,
+                                    ),
+                                    color = Color.White,
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Activa «Permet sempre» perquè el giny actualitzi la població automàticament.",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
+                                    ),
+                                    color = TempsColors.TextSecondary,
+                                )
+                            }
+                            Text(
+                                text = "Activa",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                ),
+                                color = ConfigAccentBlue,
                             )
                         }
                     }

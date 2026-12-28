@@ -106,7 +106,7 @@ class WeatherRepositoryImpl(
         val cachedBundle = cachedEntity?.let { decodeBundle(it.bundleJson) }
 
         if (!forceRefresh && cachedBundle != null &&
-            (nowEpoch - cachedBundle.fetchedAtEpochSeconds) < WEATHER_CACHE_TTL_SECONDS
+            isCacheFreshForCity(cachedBundle, city, nowEpoch)
         ) {
             return@withContext Result.success(
                 fusionEngine.reconcileXemaSetting(cachedBundle, settings.xemaOverrideEnabled),
@@ -282,11 +282,21 @@ class WeatherRepositoryImpl(
         try {
             val existing = savedCityDao.getById(CURRENT_LOCATION_ID)
             val resolvedPlace = resolvePlaceName(latitude, longitude)
+            val preserveExistingPlaceName = existing != null &&
+                resolvedPlace.name == FALLBACK_CURRENT_LOCATION_NAME &&
+                existing.name != FALLBACK_CURRENT_LOCATION_NAME &&
+                XemaParser.haversineDistanceKm(
+                    existing.latitude,
+                    existing.longitude,
+                    latitude,
+                    longitude,
+                ) < PLACE_NAME_PRESERVE_DISTANCE_KM
+
             val city = SavedCity(
                 id = CURRENT_LOCATION_ID,
-                name = resolvedPlace.name,
-                region = resolvedPlace.region,
-                country = resolvedPlace.country,
+                name = if (preserveExistingPlaceName) existing.name else resolvedPlace.name,
+                region = if (preserveExistingPlaceName) existing.region else resolvedPlace.region,
+                country = if (preserveExistingPlaceName) existing.country else resolvedPlace.country,
                 latitude = latitude,
                 longitude = longitude,
                 timezone = existing?.timezone?.takeIf { it.isNotBlank() }
@@ -777,7 +787,29 @@ class WeatherRepositoryImpl(
         private const val FALLBACK_CURRENT_LOCATION_NAME = "Ubicació actual"
         private const val MIN_SEARCH_QUERY_LENGTH = 2
         private const val WEATHER_CACHE_TTL_SECONDS = 15 * 60L
+        private const val LOCATION_CACHE_INVALIDATION_KM = 1.0
+        private const val PLACE_NAME_PRESERVE_DISTANCE_KM = 1.5
         private const val XEMA_STATIONS_CACHE_TTL_SECONDS = 24 * 3600L
+
+        internal fun isCacheFreshForCity(
+            cachedBundle: WeatherBundle,
+            city: SavedCity,
+            nowEpochSeconds: Long,
+        ): Boolean {
+            if ((nowEpochSeconds - cachedBundle.fetchedAtEpochSeconds) >= WEATHER_CACHE_TTL_SECONDS) {
+                return false
+            }
+            if (cachedBundle.city.name != city.name) {
+                return false
+            }
+            val distanceKm = XemaParser.haversineDistanceKm(
+                cachedBundle.city.latitude,
+                cachedBundle.city.longitude,
+                city.latitude,
+                city.longitude,
+            )
+            return distanceKm < LOCATION_CACHE_INVALIDATION_KM
+        }
         private const val CLIMATE_CACHE_TTL_SECONDS = 30L * 86_400L
         private const val GEOCODER_TIMEOUT_MS = 3_000L
         private const val PIN_NEARBY_GEOCODING_MAX_KM = 25.0

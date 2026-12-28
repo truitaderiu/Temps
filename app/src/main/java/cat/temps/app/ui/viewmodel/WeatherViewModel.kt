@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import cat.temps.app.data.remote.XemaParser
 import cat.temps.app.di.AppContainer
 import cat.temps.app.domain.model.CitySearchResult
 import cat.temps.app.domain.model.PinLocationInspection
@@ -62,6 +63,7 @@ data class WeatherUiState(
     val radarError: Boolean = false,
     val selectedCityId: String? = null,
     val hasLocationPermission: Boolean = false,
+    val hasBackgroundLocationPermission: Boolean = false,
     val searchQuery: String = "",
     val searchResults: List<CitySearchResult> = emptyList(),
     val isSearching: Boolean = false,
@@ -89,13 +91,17 @@ class WeatherViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        WeatherUiState(hasLocationPermission = locationProvider.hasLocationPermission())
+        WeatherUiState(
+            hasLocationPermission = locationProvider.hasLocationPermission(),
+            hasBackgroundLocationPermission = locationProvider.hasBackgroundLocationPermission(),
+        )
     )
     val uiState: StateFlow<WeatherUiState> = _uiState.asStateFlow()
 
     private val searchQueryFlow = MutableStateFlow("")
     private val autoFetchedCityIds = mutableSetOf<String>()
     private var pendingSelectedCityId: String? = null
+    private var lastLocationRefreshEpochSeconds: Long = 0L
     private var locationJob: Job? = null
     private var radarJob: Job? = null
 
@@ -229,10 +235,45 @@ class WeatherViewModel(
         }
     }
 
+    fun onAppResumed() {
+        val hasLocation = locationProvider.hasLocationPermission()
+        val hasBackground = locationProvider.hasBackgroundLocationPermission()
+        _uiState.update {
+            it.copy(
+                hasLocationPermission = hasLocation,
+                hasBackgroundLocationPermission = hasBackground,
+            )
+        }
+
+        val now = Instant.now().epochSecond
+        val state = _uiState.value
+        // Allow stale cities to be refreshed again when returning to the app
+        state.savedCities.forEach { city ->
+            val cached = state.weatherByCityId[city.id]
+            if (cached == null || (now - cached.fetchedAtEpochSeconds) > STALE_THRESHOLD_SECONDS) {
+                autoFetchedCityIds.remove(city.id)
+            }
+        }
+        triggerAutomaticFetchIfStale(state.savedCities, state.weatherByCityId)
+
+        if (hasLocation) {
+            val hasGpsCity = state.savedCities.any { it.isCurrentLocation }
+            val locationStale = (now - lastLocationRefreshEpochSeconds) >= FOREGROUND_LOCATION_REFRESH_MIN_SECONDS
+            if (!hasGpsCity || locationStale) {
+                resolveCurrentLocationAndRefresh(selectGpsPage = false)
+            }
+        }
+    }
+
     fun onLocationPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(hasLocationPermission = granted) }
+        _uiState.update {
+            it.copy(
+                hasLocationPermission = granted,
+                hasBackgroundLocationPermission = locationProvider.hasBackgroundLocationPermission(),
+            )
+        }
         if (granted) {
-            resolveCurrentLocationAndRefresh(selectGpsPage = true)
+            resolveCurrentLocationAndRefresh(selectGpsPage = true, forceFreshFix = true)
         } else {
             viewModelScope.launch {
                 if (_uiState.value.savedCities.isEmpty()) {
@@ -242,11 +283,38 @@ class WeatherViewModel(
         }
     }
 
-    fun resolveCurrentLocationAndRefresh(selectGpsPage: Boolean = false) {
+    fun onBackgroundLocationPermissionResult(granted: Boolean) {
+        _uiState.update {
+            it.copy(
+                hasBackgroundLocationPermission = granted || locationProvider.hasBackgroundLocationPermission(),
+            )
+        }
+    }
+
+    fun resolveCurrentLocationAndRefresh(
+        selectGpsPage: Boolean = false,
+        forceFreshFix: Boolean = false,
+    ) {
         if (!locationProvider.hasLocationPermission()) return
         locationJob?.cancel()
         locationJob = viewModelScope.launch {
-            val coords = locationProvider.getCurrentCoordinates().getOrNull() ?: return@launch
+            val previousGpsCity = _uiState.value.savedCities.firstOrNull { it.isCurrentLocation }
+            val coords = locationProvider.getCurrentCoordinates(
+                highAccuracy = true,
+                maxAgeMs = if (forceFreshFix) {
+                    LocationProvider.FORCE_FRESH_MAX_AGE_MS
+                } else {
+                    LocationProvider.DEFAULT_MAX_AGE_MS
+                },
+                maxLastKnownAgeMs = if (previousGpsCity != null) {
+                    LocationProvider.DEFAULT_MAX_LAST_KNOWN_AGE_MS
+                } else {
+                    Long.MAX_VALUE
+                },
+            ).getOrNull() ?: return@launch
+
+            lastLocationRefreshEpochSeconds = Instant.now().epochSecond
+
             val gpsCity = weatherRepository.upsertCurrentLocationCity(
                 latitude = coords.latitude,
                 longitude = coords.longitude,
@@ -255,7 +323,30 @@ class WeatherViewModel(
             if (selectGpsPage) {
                 _uiState.update { it.copy(selectedCityId = gpsCity.id) }
             }
-            fetchCityWeather(gpsCity, forceRefresh = true)
+
+            val cached = _uiState.value.weatherByCityId[gpsCity.id]
+            val now = Instant.now().epochSecond
+            val movedKm = if (previousGpsCity != null) {
+                XemaParser.haversineDistanceKm(
+                    previousGpsCity.latitude,
+                    previousGpsCity.longitude,
+                    gpsCity.latitude,
+                    gpsCity.longitude,
+                )
+            } else {
+                Double.MAX_VALUE
+            }
+            val shouldRefreshWeather = forceFreshFix ||
+                selectGpsPage ||
+                previousGpsCity == null ||
+                previousGpsCity.name != gpsCity.name ||
+                movedKm >= LOCATION_MOVE_REFRESH_KM ||
+                cached == null ||
+                (now - cached.fetchedAtEpochSeconds) > STALE_THRESHOLD_SECONDS
+
+            if (shouldRefreshWeather) {
+                fetchCityWeather(gpsCity, forceRefresh = true)
+            }
         }
     }
 
@@ -263,8 +354,13 @@ class WeatherViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             if (city.isCurrentLocation && locationProvider.hasLocationPermission()) {
-                val coords = locationProvider.getCurrentCoordinates().getOrNull()
+                val coords = locationProvider.getCurrentCoordinates(
+                    highAccuracy = true,
+                    maxAgeMs = LocationProvider.FORCE_FRESH_MAX_AGE_MS,
+                    maxLastKnownAgeMs = LocationProvider.DEFAULT_MAX_LAST_KNOWN_AGE_MS,
+                ).getOrNull()
                 if (coords != null) {
+                    lastLocationRefreshEpochSeconds = Instant.now().epochSecond
                     val updatedCity = weatherRepository.upsertCurrentLocationCity(
                         latitude = coords.latitude,
                         longitude = coords.longitude,
@@ -343,6 +439,13 @@ class WeatherViewModel(
         val city = _uiState.value.savedCities.find { it.id == cityId } ?: return
         val cached = _uiState.value.weatherByCityId[cityId]
         val now = Instant.now().epochSecond
+        if (city.isCurrentLocation &&
+            locationProvider.hasLocationPermission() &&
+            (now - lastLocationRefreshEpochSeconds) >= FOREGROUND_LOCATION_REFRESH_MIN_SECONDS
+        ) {
+            resolveCurrentLocationAndRefresh(selectGpsPage = false)
+            return
+        }
         if (cached == null || (now - cached.fetchedAtEpochSeconds) > STALE_THRESHOLD_SECONDS) {
             fetchCityWeather(city, forceRefresh = cached == null)
         }
@@ -544,6 +647,8 @@ class WeatherViewModel(
     companion object {
         private const val STALE_THRESHOLD_SECONDS = 15L * 60L
         private const val RADAR_STALE_SECONDS = 10L * 60L
+        private const val FOREGROUND_LOCATION_REFRESH_MIN_SECONDS = 2L * 60L
+        private const val LOCATION_MOVE_REFRESH_KM = 0.5
     }
 }
 

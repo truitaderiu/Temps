@@ -123,7 +123,9 @@ fun MoonFullWidthBentoCard(
                 )
             }
 
-            // Right photographic 3D lunar sphere (NASA LRO + AGSL Lambertian lighting)
+            // Right photographic 3D lunar sphere blended into the active sky color
+            val palette = LocalGlassPalette.current
+            val skyBlend = 0.18f + palette.skyDaylightFactor * 0.64f
             Box(
                 modifier = Modifier.weight(0.88f),
                 contentAlignment = Alignment.Center,
@@ -132,6 +134,9 @@ fun MoonFullWidthBentoCard(
                     phaseFraction = moonData?.phaseFraction ?: 0.5,
                     modifier = Modifier.size(104.dp),
                     showAtmosphericGlow = true,
+                    skyTintColor = palette.skyMidColor,
+                    skyBlendStrength = skyBlend,
+                    oscillate = false,
                 )
             }
         }

@@ -206,6 +206,77 @@ html, body, #root {
   gap: 12px;
 }
 
+.bento-interleaved-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bento-span-wide {
+  grid-column: 1 / -1;
+}
+
+/* City list card wrapper for hover-only / edit-mode delete controls */
+.city-card-wrapper {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.city-card-edit-delete {
+  width: 28px;
+  height: 28px;
+  margin-right: 10px;
+  border-radius: 50%;
+  border: none;
+  background: #FF453A;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.city-card-hover-delete {
+  width: 0;
+  height: 32px;
+  margin-left: 0;
+  opacity: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 69, 58, 0.22);
+  color: #FF6961;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  pointer-events: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .city-card-wrapper:hover .city-card-hover-delete,
+  .city-card-wrapper:focus-within .city-card-hover-delete {
+    width: 32px;
+    margin-left: 6px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .city-card-hover-delete {
+      transition: width 0.16s ease, margin-left 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+    }
+  }
+
+  .city-card-hover-delete:hover {
+    background: rgba(255, 69, 58, 0.36);
+    color: #FFFFFF;
+  }
+}
+
 /* Mobile bottom bar (shown on < 1080px) */
 .mobile-bottom-bar {
   position: fixed;
@@ -241,6 +312,15 @@ html, body, #root {
   .bento-metrics-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+  }
+
+  .bento-interleaved-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .bento-span-wide {
+    grid-column: span 2;
   }
 }
 

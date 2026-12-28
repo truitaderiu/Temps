@@ -35,6 +35,7 @@ import {
 import {
   computeSolarElevationNormalized,
   glassPaletteFor,
+  resolveSkyVisualState,
 } from './shaders/skySolarMath';
 import { WeatherSkyBackground } from './shaders/WeatherSkyBackground';
 import { HeroHeader } from './components/HeroHeader';
@@ -395,6 +396,23 @@ export const App: React.FC = () => {
     );
   }, [activeBundle]);
 
+  const { skyMidRgb, moonSkyBlend } = useMemo(() => {
+    const skyState = resolveSkyVisualState(activeCondition, solarElevation);
+    const clamped = Math.max(-1, Math.min(1, solarElevation));
+    const effectiveElev =
+      activeCondition === 'CLEAR_DAY' || activeCondition === 'PARTLY_CLOUDY_DAY'
+        ? Math.max(-0.04, clamped)
+        : activeCondition === 'CLEAR_NIGHT' || activeCondition === 'PARTLY_CLOUDY_NIGHT'
+          ? Math.min(0.04, clamped)
+          : clamped;
+    const t = Math.max(0, Math.min(1, (effectiveElev + 0.18) / 0.52));
+    const dayFactor = t * t * (3 - 2 * t);
+    return {
+      skyMidRgb: skyState.midColor,
+      moonSkyBlend: 0.18 + dayFactor * 0.64,
+    };
+  }, [activeCondition, solarElevation]);
+
   useEffect(() => {
     const palette = glassPaletteFor(activeCondition, solarElevation);
     const root = document.documentElement.style;
@@ -485,7 +503,11 @@ export const App: React.FC = () => {
               zIndex: 22,
               padding: '10px 24px 12px',
               textAlign: 'center',
-              background: 'linear-gradient(180deg, var(--glass-nav-fill) 62%, transparent)',
+              background: 'linear-gradient(180deg, rgba(10, 20, 38, 0.56) 0%, rgba(10, 20, 38, 0.28) 65%, transparent 100%)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              maskImage: 'linear-gradient(180deg, #000 72%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(180deg, #000 72%, transparent 100%)',
               opacity: compactAlpha,
               cursor: 'pointer',
               pointerEvents: compactAlpha > 0.2 ? 'auto' : 'none',
@@ -518,6 +540,7 @@ export const App: React.FC = () => {
               <HourlyForecastCard
                 cityId={activeBundle.city.id}
                 hourly={activeBundle.hourly}
+                daily={activeBundle.daily}
                 todayDateIso={activeBundle.daily[0]?.dateIso}
                 timezone={activeBundle.city.timezone}
                 windUnit={settings.windUnit}
@@ -532,6 +555,7 @@ export const App: React.FC = () => {
                   setDetailSheet({ sheet: 'TEMPERATURE', dayIndex: dIdx });
                 }}
                 onHeaderClick={() => setDetailSheet({ sheet: 'TEMPERATURE', dayIndex: 0 })}
+                onSunEventClick={() => setDetailSheet({ sheet: 'SUN', dayIndex: 0 })}
               />
 
               {/* Adaptive Top Split on Desktop: 10-Day Forecast + Bento Grid */}
@@ -546,6 +570,8 @@ export const App: React.FC = () => {
                   bundle={activeBundle}
                   windUnit={settings.windUnit}
                   radarTimeline={radarTimeline}
+                  skyMidRgb={skyMidRgb}
+                  moonSkyBlend={moonSkyBlend}
                   onOpenRadar={() => setRadarLayer('PRECIPITATION')}
                   onOpenSheet={(sheet) => setDetailSheet({ sheet, dayIndex: 0 })}
                 />

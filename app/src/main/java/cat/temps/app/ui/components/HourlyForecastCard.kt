@@ -1,7 +1,14 @@
 package cat.temps.app.ui.components
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,19 +35,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,8 +60,10 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cat.temps.app.R
+import cat.temps.app.domain.model.DailyForecast
 import cat.temps.app.domain.model.HourlyForecast
 import cat.temps.app.domain.model.WindUnit
+import cat.temps.app.ui.icons.TempsMetricIcon
 import cat.temps.app.ui.icons.WeatherConditionIcon
 import cat.temps.app.ui.icons.WmoWeatherMapper
 import cat.temps.app.ui.theme.TempsColors
@@ -73,56 +87,110 @@ fun HourlyForecastCard(
     onHourClick: (HourlyForecast) -> Unit,
     onHeaderClick: () -> Unit,
     modifier: Modifier = Modifier,
+    daily: List<DailyForecast> = emptyList(),
+    onSunEventClick: () -> Unit = onHeaderClick,
 ) {
-    val todayHours = remember(hourly, todayDateIso, timezone) {
-        WeatherFormatting.todayHours(
+    val slots = remember(hourly, daily, todayDateIso, timezone) {
+        WeatherFormatting.buildHourlyStripSlots(
             hourly = hourly,
+            daily = daily,
             todayDateIso = todayDateIso,
             timezone = timezone,
+            futureHours = 24,
         )
     }
-    if (todayHours.isEmpty()) return
+    if (slots.isEmpty()) return
 
-    val nowIndex = remember(todayHours) {
-        val explicit = todayHours.indexOfFirst { it.isCurrentHour }
-        if (explicit >= 0) {
-            explicit
-        } else {
-            val nowSec = Instant.now().epochSecond
-            todayHours.indexOfFirst { it.epochSeconds >= nowSec - 1800L }.coerceAtLeast(0)
-        }
+    val stripHours = remember(slots) {
+        slots.mapNotNull { (it as? HourlyStripSlot.Hour)?.forecast }
+    }
+    val nowSlotIndex = remember(slots) {
+        slots.indexOfFirst { it is HourlyStripSlot.Hour && it.isNow }.coerceAtLeast(0)
+    }
+    val nowHourIndex = remember(stripHours) {
+        stripHours.indexOfFirst { it.isCurrentHour }.coerceAtLeast(0)
     }
 
-    val hasExplicitCurrentFlag = remember(todayHours) { todayHours.any { it.isCurrentHour } }
     val listState = rememberLazyListState()
     val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
     val itemPitchPx = remember(density) {
         with(density) { (HourlyColumnWidth + HourlyColumnSpacing).toPx().coerceAtLeast(1f) }
     }
-    // Small peek of the previous hour so the user sees they can scroll left into earlier hours of today
-    val peekOffsetPx = remember(density) {
-        with(density) { 34.dp.toPx().roundToInt() }
+    // Peek a small slice of the previous slot so "Ara" leads cleanly while signaling left scroll
+    val peekFromPrevPx = remember(density) {
+        with(density) { 18.dp.toPx() }
+    }
+    val anchorIndex = (nowSlotIndex - 1).coerceAtLeast(0)
+    val anchorScrollOffset = remember(nowSlotIndex, itemPitchPx, peekFromPrevPx) {
+        if (nowSlotIndex > 0) {
+            (itemPitchPx - peekFromPrevPx).roundToInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+    val anchorTotalPx = remember(nowSlotIndex, anchorIndex, itemPitchPx, anchorScrollOffset) {
+        if (nowSlotIndex > 0) anchorIndex * itemPitchPx + anchorScrollOffset else 0f
     }
 
-    // Initial auto-scroll to "Ara" keyed per city + nowIndex
+    // Initial auto-scroll to "Ara" keyed per city + nowSlotIndex
     var lastScrolledKey by remember { mutableStateOf<String?>(null) }
-    val scrollKey = "${cityId}_${nowIndex}_${todayHours.size}"
+    val scrollKey = "${cityId}_${nowSlotIndex}_${slots.size}"
     LaunchedEffect(scrollKey) {
         if (lastScrolledKey != scrollKey) {
             lastScrolledKey = scrollKey
-            if (nowIndex > 0) {
-                listState.scrollToItem(
-                    index = (nowIndex - 1).coerceAtLeast(0),
-                    scrollOffset = peekOffsetPx,
-                )
-            } else {
-                listState.scrollToItem(0, 0)
+            listState.scrollToItem(
+                index = anchorIndex,
+                scrollOffset = anchorScrollOffset,
+            )
+        }
+    }
+
+    // Magnetic fling behavior that gently catches moderate flings near "Ara"
+    val defaultFling = ScrollableDefaults.flingBehavior()
+    val latestNowIndex by rememberUpdatedState(nowSlotIndex)
+    val latestAnchorTotalPx by rememberUpdatedState(anchorTotalPx)
+    val latestItemPitchPx by rememberUpdatedState(itemPitchPx)
+
+    val magneticFlingBehavior = remember(listState, defaultFling, haptics) {
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                val anchorPx = latestAnchorTotalPx
+                val pitch = latestItemPitchPx
+                val curPx = listState.firstVisibleItemIndex * pitch + listState.firstVisibleItemScrollOffset
+                val distPx = anchorPx - curPx
+                val isModerateFling = abs(initialVelocity) < 2200f
+                val headingTowardAnchor =
+                    (distPx > 0f && initialVelocity >= -150f) ||
+                        (distPx < 0f && initialVelocity <= 150f)
+                val withinCaptureRange = abs(distPx) in 3f..(pitch * 2.4f)
+                val allowFromStart = !(latestNowIndex == 1 && curPx <= pitch * 0.22f && initialVelocity <= 0f)
+
+                return if (isModerateFling && headingTowardAnchor && withinCaptureRange && allowFromStart) {
+                    var prev = 0f
+                    animate(
+                        initialValue = 0f,
+                        targetValue = distPx,
+                        initialVelocity = initialVelocity,
+                        animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+                    ) { value, _ ->
+                        val delta = value - prev
+                        prev = value
+                        scrollBy(delta)
+                    }
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    0f
+                } else {
+                    with(defaultFling) {
+                        performFling(initialVelocity)
+                    }
+                }
             }
         }
     }
 
-    // Subtle magnetic snap to "Ara" when user releases near it without fighting deliberate scrolling
-    LaunchedEffect(listState, nowIndex, itemPitchPx, peekOffsetPx) {
+    // Gentle settle magnet when user drags and releases near "Ara"
+    LaunchedEffect(listState, nowSlotIndex, itemPitchPx, anchorTotalPx) {
         var sawUserDrag = false
         snapshotFlow { listState.isScrollInProgress }
             .distinctUntilChanged()
@@ -131,23 +199,16 @@ fun HourlyForecastCard(
                     sawUserDrag = true
                 } else if (sawUserDrag) {
                     sawUserDrag = false
-                    if (nowIndex == 0) {
-                        val firstIdx = listState.firstVisibleItemIndex
-                        val offsetPx = listState.firstVisibleItemScrollOffset
-                        if (firstIdx == 0 && offsetPx in 8..(itemPitchPx * 0.85f).toInt()) {
-                            listState.animateScrollToItem(0, 0)
-                        }
-                    } else if (listState.canScrollForward && listState.canScrollBackward) {
-                        val currentPos = listState.firstVisibleItemIndex +
-                            (listState.firstVisibleItemScrollOffset / itemPitchPx)
-                        val anchorPos = (nowIndex - 1) + (peekOffsetPx / itemPitchPx)
-                        val distance = abs(currentPos - anchorPos)
-                        if (distance in 0.08f..0.95f) {
-                            listState.animateScrollToItem(
-                                index = (nowIndex - 1).coerceAtLeast(0),
-                                scrollOffset = peekOffsetPx,
-                            )
-                        }
+                    val currentScrollPx = listState.firstVisibleItemIndex * itemPitchPx +
+                        listState.firstVisibleItemScrollOffset
+                    val deltaPx = anchorTotalPx - currentScrollPx
+                    val allowFromStart = !(nowSlotIndex == 1 && currentScrollPx <= itemPitchPx * 0.22f)
+                    if (allowFromStart && abs(deltaPx) in 3f..(itemPitchPx * 1.35f)) {
+                        listState.animateScrollBy(
+                            value = deltaPx,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+                        )
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
                 }
             }
@@ -171,8 +232,8 @@ fun HourlyForecastCard(
 
     val unitLabel = stringResource(WmoWeatherMapper.windUnitLabelRes(windUnit))
     val summaryText = buildHourlySummaryText(
-        todayHours = todayHours,
-        nowIndex = nowIndex,
+        stripHours = stripHours,
+        nowIndex = nowHourIndex,
         currentConditionWmoCode = currentConditionWmoCode,
         todayWindGustsMaxKmh = todayWindGustsMaxKmh,
         windUnit = windUnit,
@@ -195,6 +256,17 @@ fun HourlyForecastCard(
             GlassCardHeader(
                 title = stringResource(R.string.hourly_forecast_title),
                 vectorIcon = Icons.Rounded.Schedule,
+                trailing = {
+                    Text(
+                        text = "Vent en $unitLabel",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = Color.White.copy(alpha = 0.54f),
+                        maxLines = 1,
+                    )
+                },
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -221,26 +293,40 @@ fun HourlyForecastCard(
         ) {
             LazyRow(
                 state = listState,
+                flingBehavior = magneticFlingBehavior,
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(HourlyColumnSpacing),
             ) {
                 itemsIndexed(
-                    items = todayHours,
-                    key = { index, item -> "${item.epochSeconds}_$index" },
-                ) { index, hour ->
-                    val isNow = if (hasExplicitCurrentFlag) hour.isCurrentHour else index == nowIndex
-                    val isPast = hour.isPastHour || (!isNow && index < nowIndex)
-
-                    HourlyColumnItem(
-                        hour = hour,
-                        timezone = timezone,
-                        windUnit = windUnit,
-                        unitLabel = unitLabel,
-                        isNow = isNow,
-                        isPast = isPast,
-                        onClick = { onHourClick(hour) },
-                    )
+                    items = slots,
+                    key = { index, slot ->
+                        when (slot) {
+                            is HourlyStripSlot.Hour -> "h_${slot.epochSeconds}_$index"
+                            is HourlyStripSlot.SunEvent -> "s_${slot.isSunrise}_${slot.epochSeconds}_$index"
+                        }
+                    },
+                ) { _, slot ->
+                    when (slot) {
+                        is HourlyStripSlot.Hour -> {
+                            HourlyColumnItem(
+                                hour = slot.forecast,
+                                timezone = timezone,
+                                windUnit = windUnit,
+                                isNow = slot.isNow,
+                                isPast = slot.isPast,
+                                isDayBoundary = slot.isDayBoundary,
+                                onClick = { onHourClick(slot.forecast) },
+                            )
+                        }
+                        is HourlyStripSlot.SunEvent -> {
+                            SunEventColumnItem(
+                                event = slot,
+                                timezone = timezone,
+                                onClick = onSunEventClick,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -249,7 +335,7 @@ fun HourlyForecastCard(
 
 @Composable
 private fun buildHourlySummaryText(
-    todayHours: List<HourlyForecast>,
+    stripHours: List<HourlyForecast>,
     nowIndex: Int,
     currentConditionWmoCode: Int,
     todayWindGustsMaxKmh: Double?,
@@ -258,8 +344,8 @@ private fun buildHourlySummaryText(
     timezone: String,
 ): String {
     val conditionText = stringResource(WmoWeatherMapper.descriptionResFor(currentConditionWmoCode))
-    val upcoming = remember(todayHours, nowIndex) {
-        todayHours.drop(nowIndex.coerceAtLeast(0))
+    val upcoming = remember(stripHours, nowIndex) {
+        stripHours.drop(nowIndex.coerceAtLeast(0)).take(24)
     }
     val nextRainHour = remember(upcoming) {
         upcoming.drop(1).firstOrNull { it.precipProbability >= 45 || it.precipMm >= 0.4 }
@@ -286,9 +372,9 @@ private fun HourlyColumnItem(
     hour: HourlyForecast,
     timezone: String,
     windUnit: WindUnit,
-    unitLabel: String,
     isNow: Boolean,
     isPast: Boolean,
+    isDayBoundary: Boolean,
     onClick: () -> Unit,
 ) {
     val label = if (isNow) {
@@ -312,10 +398,24 @@ private fun HourlyColumnItem(
     Column(
         modifier = Modifier
             .width(HourlyColumnWidth)
+            .drawBehind {
+                if (isDayBoundary) {
+                    val topY = size.height * 0.16f
+                    val botY = size.height * 0.84f
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.18f),
+                        start = Offset(0f, topY),
+                        end = Offset(0f, botY),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            }
             .clip(shape)
             .then(
                 if (isNow) {
-                    Modifier.background(Color.White.copy(alpha = 0.08f))
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), shape)
                 } else {
                     Modifier
                 }
@@ -392,7 +492,7 @@ private fun HourlyColumnItem(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Compact wind row: rotated directional arrow (blowing toward) + speed in user's WindUnit
+        // Compact wind row: rotated directional arrow (blowing toward) + speed value (unit lives in header)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
@@ -418,16 +518,67 @@ private fun HourlyColumnItem(
                 softWrap = false,
             )
         }
+    }
+}
+
+@Composable
+private fun SunEventColumnItem(
+    event: HourlyStripSlot.SunEvent,
+    timezone: String,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val label = if (event.isSunrise) "Sortida" else "Posta"
+    val icon = if (event.isSunrise) TempsMetricIcon.SUNRISE else TempsMetricIcon.SUNSET
+
+    Column(
+        modifier = Modifier
+            .width(HourlyColumnWidth)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .alpha(if (event.isPast) 0.52f else 1f)
+            .padding(vertical = 7.dp, horizontal = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
-            text = unitLabel,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 8.5.sp,
-                lineHeight = 10.sp,
-                fontWeight = FontWeight.Medium,
+            text = WeatherFormatting.formatTime(event.epochSeconds, timezone),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
             ),
-            color = Color.White.copy(alpha = 0.56f),
+            color = TempsColors.TextPrimary,
             maxLines = 1,
-            softWrap = false,
         )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Icon(
+            painter = painterResource(id = icon.drawableRes),
+            contentDescription = label,
+            tint = Color(0xFFFFD60A),
+            modifier = Modifier.size(26.dp),
+        )
+
+        Spacer(modifier = Modifier.height(15.dp))
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Box(
+            modifier = Modifier.height(22.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = TempsColors.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
     }
 }

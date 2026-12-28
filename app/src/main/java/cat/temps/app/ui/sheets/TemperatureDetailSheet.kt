@@ -327,7 +327,7 @@ private fun TemperatureHeadline(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.padding(bottom = 6.dp)) {
                     Text(
-                        text = "Màx.: ${dayHigh.roundToInt()}°  Mín.: ${dayLow.roundToInt()}°",
+                        text = "Màx. ${dayHigh.roundToInt()}°  Mín. ${dayLow.roundToInt()}°",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,

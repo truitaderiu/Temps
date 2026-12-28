@@ -97,7 +97,13 @@ fun BentoGridSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // #4 — Full-Width Radar / Precipitation Map Card
+        // #4 — Full-Width Air Quality Card
+        AirQualityBentoCard(
+            airQuality = bundle.airQuality,
+            onClick = { onOpenSheet(AppleDetailSheet.AIR_QUALITY) },
+        )
+
+        // #5 — Full-Width Radar / Precipitation Map Card
         RadarPreviewBentoCard(
             latitude = bundle.city.latitude,
             longitude = bundle.city.longitude,
@@ -107,20 +113,7 @@ fun BentoGridSection(
             onClick = onOpenRadar,
         )
 
-        // #5 — Full-Width Air Quality Card
-        AirQualityBentoCard(
-            airQuality = bundle.airQuality,
-            onClick = { onOpenSheet(AppleDetailSheet.AIR_QUALITY) },
-        )
-
-        // #6 — Full-Width Moon Card (1:1 iOS 18)
-        MoonFullWidthBentoCard(
-            moonData = bundle.moonData,
-            timezone = bundle.city.timezone,
-            onClick = { onOpenSheet(AppleDetailSheet.MOON) },
-        )
-
-        // #7 — Full-Width Wind Card (1:1 iOS 18)
+        // #6 — Full-Width Wind Card (interleaved iOS 18 rhythm)
         WindFullWidthBentoCard(
             windSpeedKmh = current.windSpeedKmh,
             windGustsKmh = current.windGustsKmh,
@@ -129,20 +122,11 @@ fun BentoGridSection(
             onClick = { onOpenSheet(AppleDetailSheet.WIND) },
         )
 
-        // #8 — 2-Column Bento Row 1: Sortida / Posta de sol | Índex UV
+        // #7 — 2-Column Bento Row 1: Índex UV | Sortida / Posta de sol
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SunCycleBentoCard(
-                sunriseEpochSeconds = sunriseEpoch,
-                sunsetEpochSeconds = sunsetEpoch,
-                timezone = bundle.city.timezone,
-                onClick = { onOpenSheet(AppleDetailSheet.SUN) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(176.dp),
-            )
             UvIndexBentoCard(
                 currentUv = current.uvIndex,
                 upcoming24h = upcoming24h,
@@ -152,9 +136,18 @@ fun BentoGridSection(
                     .weight(1f)
                     .height(176.dp),
             )
+            SunCycleBentoCard(
+                sunriseEpochSeconds = sunriseEpoch,
+                sunsetEpochSeconds = sunsetEpoch,
+                timezone = bundle.city.timezone,
+                onClick = { onOpenSheet(AppleDetailSheet.SUN) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(176.dp),
+            )
         }
 
-        // #9 — 2-Column Bento Row 2: Sensació | Mitjanes
+        // #8 — 2-Column Bento Row 2: Sensació | Precipitació
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -169,29 +162,28 @@ fun BentoGridSection(
                     .weight(1f)
                     .height(174.dp),
             )
-            AveragesBentoCard(
-                climateAverages = bundle.climateAverages,
-                todayMaxTemp = today?.tempMax ?: current.temperature,
-                onClick = { onOpenSheet(AppleDetailSheet.AVERAGES) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(174.dp),
-            )
-        }
-
-        // #10 — 2-Column Bento Row 3: Precipitació | Visibilitat
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             PrecipitationBentoCard(
                 precipLast24hMm = last24hPrecipMm,
                 precipNext24hMm = next24hPrecipMm,
                 onClick = { onOpenSheet(AppleDetailSheet.PRECIPITATION) },
                 modifier = Modifier
                     .weight(1f)
-                    .height(172.dp),
+                    .height(174.dp),
             )
+        }
+
+        // #9 — Full-Width Moon Card (interleaved iOS 18 rhythm)
+        MoonFullWidthBentoCard(
+            moonData = bundle.moonData,
+            timezone = bundle.city.timezone,
+            onClick = { onOpenSheet(AppleDetailSheet.MOON) },
+        )
+
+        // #10 — 2-Column Bento Row 3: Visibilitat | Humitat
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             VisibilityBentoCard(
                 visibilityMeters = current.visibilityMeters,
                 onClick = { onOpenSheet(AppleDetailSheet.VISIBILITY) },
@@ -199,17 +191,25 @@ fun BentoGridSection(
                     .weight(1f)
                     .height(172.dp),
             )
-        }
-
-        // #11 — 2-Column Bento Row 4: Humitat | Pressió
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             HumidityBentoCard(
                 humidityPercent = current.humidityPercent,
                 dewPoint = current.dewPoint,
                 onClick = { onOpenSheet(AppleDetailSheet.HUMIDITY) },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(172.dp),
+            )
+        }
+
+        // #11 — 2-Column Bento Row 4: Mitjanes | Pressió
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AveragesBentoCard(
+                climateAverages = bundle.climateAverages,
+                todayMaxTemp = today?.tempMax ?: current.temperature,
+                onClick = { onOpenSheet(AppleDetailSheet.AVERAGES) },
                 modifier = Modifier
                     .weight(1f)
                     .height(176.dp),
@@ -593,7 +593,7 @@ private fun SunCycleBentoCard(
     ) {
         GlassCardHeader(
             title = primaryTitle,
-            metricIcon = TempsMetricIcon.SUN,
+            metricIcon = if (isDaylight) TempsMetricIcon.SUNSET else TempsMetricIcon.SUNRISE,
         )
         Spacer(modifier = Modifier.height(6.dp))
 
@@ -1065,8 +1065,6 @@ private fun VisibilityBentoCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val clarityFraction = (visibilityMeters / 24_000.0).toFloat().coerceIn(0f, 1f)
-
     GlassCard(
         modifier = modifier,
         onClick = onClick,
@@ -1086,20 +1084,6 @@ private fun VisibilityBentoCard(
             ),
             color = TempsColors.TextPrimary,
             maxLines = 1,
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        SpectralIndicatorBar(
-            fraction = clarityFraction,
-            colors = listOf(
-                Color(0xFF8E9BB0),
-                Color(0xFF8CC5FF),
-                Color(0xFFFFFFFF),
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp),
         )
 
         Spacer(modifier = Modifier.weight(1f))
@@ -1142,20 +1126,6 @@ private fun HumidityBentoCard(
                 fontFeatureSettings = "tnum",
             ),
             color = TempsColors.TextPrimary,
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        SpectralIndicatorBar(
-            fraction = (humidityPercent / 100f).coerceIn(0f, 1f),
-            colors = listOf(
-                Color(0xFF64D2FF).copy(alpha = 0.45f),
-                Color(0xFF5AC8FA),
-                Color(0xFF0A84FF),
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(10.dp),
         )
 
         Spacer(modifier = Modifier.weight(1f))

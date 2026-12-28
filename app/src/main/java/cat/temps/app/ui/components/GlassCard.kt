@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cat.temps.app.ui.icons.TempsMetricIcon
 import cat.temps.app.ui.icons.WeatherVisualCondition
+import cat.temps.app.ui.shaders.weatherCardGradientColors
 import cat.temps.app.ui.theme.TempsColors
 
 @Immutable
@@ -50,6 +51,8 @@ data class GlassPalette(
     val borderBottom: Color,
     val pillFill: Color,
     val navBarFill: Color,
+    val skyMidColor: Color = Color(0xFF102042),
+    val skyDaylightFactor: Float = 0f,
 )
 
 val LocalGlassPalette = staticCompositionLocalOf {
@@ -71,6 +74,23 @@ fun glassPaletteFor(
         condition == WeatherVisualCondition.CLEAR_NIGHT ||
         condition == WeatherVisualCondition.PARTLY_CLOUDY_NIGHT
 
+    val skyMidColor = weatherCardGradientColors(condition, solarElevationNormalized)
+        .getOrElse(1) { Color(0xFF102042) }
+
+    val effectiveElev = when (condition) {
+        WeatherVisualCondition.CLEAR_DAY,
+        WeatherVisualCondition.PARTLY_CLOUDY_DAY,
+        -> solarElevationNormalized.coerceIn(-1f, 1f).coerceAtLeast(-0.04f)
+
+        WeatherVisualCondition.CLEAR_NIGHT,
+        WeatherVisualCondition.PARTLY_CLOUDY_NIGHT,
+        -> solarElevationNormalized.coerceIn(-1f, 1f).coerceAtMost(0.04f)
+
+        else -> solarElevationNormalized.coerceIn(-1f, 1f)
+    }
+    val daylightT = ((effectiveElev + 0.18f) / 0.52f).coerceIn(0f, 1f)
+    val skyDaylightFactor = daylightT * daylightT * (3f - 2f * daylightT)
+
     return when {
         isNight -> GlassPalette(
             fillTop = Color(0xFF0F1E3A).copy(alpha = 0.36f),
@@ -79,6 +99,8 @@ fun glassPaletteFor(
             borderBottom = Color.White.copy(alpha = 0.05f),
             pillFill = Color(0xFF102140).copy(alpha = 0.42f),
             navBarFill = Color(0xFF081226).copy(alpha = 0.80f),
+            skyMidColor = skyMidColor,
+            skyDaylightFactor = skyDaylightFactor,
         )
         condition == WeatherVisualCondition.OVERCAST ||
             condition == WeatherVisualCondition.FOG ||
@@ -92,6 +114,8 @@ fun glassPaletteFor(
             borderBottom = Color.White.copy(alpha = 0.05f),
             pillFill = Color(0xFF1A293D).copy(alpha = 0.42f),
             navBarFill = Color(0xFF121C2A).copy(alpha = 0.82f),
+            skyMidColor = skyMidColor,
+            skyDaylightFactor = skyDaylightFactor,
         )
         condition == WeatherVisualCondition.SNOW -> GlassPalette(
             fillTop = Color(0xFF1C324C).copy(alpha = 0.34f),
@@ -100,6 +124,8 @@ fun glassPaletteFor(
             borderBottom = Color.White.copy(alpha = 0.06f),
             pillFill = Color(0xFF1A314B).copy(alpha = 0.38f),
             navBarFill = Color(0xFF14253B).copy(alpha = 0.78f),
+            skyMidColor = skyMidColor,
+            skyDaylightFactor = skyDaylightFactor,
         )
         else -> GlassPalette(
             fillTop = Color(0xFF113566).copy(alpha = 0.30f),
@@ -108,6 +134,8 @@ fun glassPaletteFor(
             borderBottom = Color.White.copy(alpha = 0.06f),
             pillFill = Color(0xFF0F305C).copy(alpha = 0.36f),
             navBarFill = Color(0xFF0D2A52).copy(alpha = 0.76f),
+            skyMidColor = skyMidColor,
+            skyDaylightFactor = skyDaylightFactor,
         )
     }
 }

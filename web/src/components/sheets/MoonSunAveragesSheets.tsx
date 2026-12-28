@@ -191,8 +191,35 @@ export const MoonDetailSheetContent: React.FC<{
           flexShrink: 0,
         }}
       >
-        <RealisticMoonView phaseFraction={activePoint.phaseFraction} size={156} showAtmosphericGlow />
-        <div className="tnum" style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.62)' }}>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            pointerEvents: 'none',
+          }}
+        >
+          {[
+            [8, 14, 0.45, 0.42], [18, 32, 0.30, 0.22], [12, 72, 0.30, 0.42], [24, 85, 0.45, 0.22],
+            [86, 18, 0.30, 0.42], [92, 42, 0.30, 0.22], [80, 78, 0.45, 0.42], [74, 12, 0.30, 0.22],
+            [30, 10, 0.30, 0.42], [68, 88, 0.45, 0.22], [6, 50, 0.30, 0.42], [94, 68, 0.30, 0.22],
+          ].map(([cx, cy, r, a], idx) => (
+            <circle key={idx} cx={cx} cy={cy} r={r} fill="#E6EEFF" fillOpacity={a} />
+          ))}
+        </svg>
+        <div style={{ position: 'relative', zIndex: 1 }}>
+          <RealisticMoonView
+            phaseFraction={activePoint.phaseFraction}
+            size={156}
+            showAtmosphericGlow
+            oscillate
+          />
+        </div>
+        <div className="tnum" style={{ position: 'relative', zIndex: 1, fontSize: 12.5, color: 'rgba(255,255,255,0.62)' }}>
           Dia {formatDecimal1(activePoint.ageDays)} del cicle lunar · {activePoint.distanceKm.toLocaleString('ca-ES')} km
         </div>
         {selectedIso !== todayIso && (
@@ -700,8 +727,8 @@ export const AveragesDetailSheetContent: React.FC<{
         <ThermalBarRow label="Avui" min={todayMin} max={todayMax} gMin={gMin} gSpan={gSpan} emphasized />
         <ThermalBarRow label="Mitjana" min={climate.todayNormalLow} max={climate.todayNormalHigh} gMin={gMin} gSpan={gSpan} emphasized={false} />
         <GlassDivider />
-        <RowKV label="Avui (previsió)" value={`Màx. ${Math.round(todayMax)}° · Mín. ${Math.round(todayMin)}°`} />
-        <RowKV label="Mitjana històrica" value={`Màx. ${Math.round(climate.todayNormalHigh)}° · Mín. ${Math.round(climate.todayNormalLow)}°`} valueColor="rgba(238,245,255,0.72)" />
+        <RowKV label="Avui (previsió)" value={`Màx. ${Math.round(todayMax)}°  Mín. ${Math.round(todayMin)}°`} />
+        <RowKV label="Mitjana històrica" value={`Màx. ${Math.round(climate.todayNormalHigh)}°  Mín. ${Math.round(climate.todayNormalLow)}°`} valueColor="rgba(238,245,255,0.72)" />
       </div>
 
       {/* Interactive 12-Month Temperature Capsule Chart */}

@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   MapPinPlus,
+  Minus,
   MoreHorizontal,
   Navigation,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -59,8 +61,33 @@ export const CityListPanel: React.FC<{
   const [results, setResults] = useState<CitySearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const menuWrapRef = useRef<HTMLDivElement | null>(null);
 
   const savedIds = new Set(cities.map((c) => c.id));
+  const hasDeletableCities = cities.length > 1 && cities.some((c) => !c.isCurrentLocation);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (isEditing && !hasDeletableCities) setIsEditing(false);
+  }, [isEditing, hasDeletableCities]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -110,28 +137,48 @@ export const CityListPanel: React.FC<{
           Temps
         </h2>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
-          <button
-            type="button"
-            onClick={onOpenMapPicker}
-            style={{
-              height: 32,
-              padding: '0 10px',
-              borderRadius: 999,
-              border: '0.5px solid rgba(255,255,255,0.12)',
-              background: 'rgba(255,255,255,0.11)',
-              color: '#FFFFFF',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 5,
-              fontSize: 12,
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
-          >
-            <MapPinPlus size={14} />
-            <span>Tria al mapa</span>
-          </button>
+        <div ref={menuWrapRef} style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+          {isEditing ? (
+            <button
+              type="button"
+              onClick={() => setIsEditing(false)}
+              style={{
+                height: 32,
+                padding: '0 13px',
+                borderRadius: 999,
+                border: '0.5px solid rgba(255,255,255,0.18)',
+                background: 'rgba(255,255,255,0.16)',
+                color: '#FFFFFF',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Fet
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenMapPicker}
+              style={{
+                height: 32,
+                padding: '0 10px',
+                borderRadius: 999,
+                border: '0.5px solid rgba(255,255,255,0.12)',
+                background: 'rgba(255,255,255,0.11)',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+                fontSize: 12,
+                fontWeight: 500,
+                cursor: 'pointer',
+              }}
+            >
+              <MapPinPlus size={14} />
+              <span>Tria al mapa</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -183,7 +230,9 @@ export const CityListPanel: React.FC<{
                 right: 0,
                 top: 40,
                 width: 256,
-                background: '#14223D',
+                background: 'rgba(28, 28, 30, 0.94)',
+                backdropFilter: 'blur(24px)',
+                WebkitBackdropFilter: 'blur(24px)',
                 border: '0.5px solid rgba(255,255,255,0.16)',
                 borderRadius: 16,
                 padding: '10px 0',
@@ -191,6 +240,34 @@ export const CityListPanel: React.FC<{
                 zIndex: 50,
               }}
             >
+              {hasDeletableCities && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsEditing((e) => !e);
+                      setMenuOpen(false);
+                    }}
+                    style={{
+                      width: '100%',
+                      padding: '8px 16px',
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#FFFFFF',
+                      fontWeight: 500,
+                      fontSize: 14,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>{isEditing ? 'Fet' : 'Edita la llista'}</span>
+                    <Pencil size={15} style={{ opacity: 0.72 }} />
+                  </button>
+                  <GlassDivider style={{ margin: '6px 0' }} />
+                </>
+              )}
               <div style={{ padding: '4px 16px', fontSize: 10, fontWeight: 600, letterSpacing: '0.7px', color: 'rgba(255,255,255,0.55)' }}>
                 UNITAT DEL VENT
               </div>
@@ -417,59 +494,76 @@ export const CityListPanel: React.FC<{
               const localTime = formatTimeInZone(Math.floor(Date.now() / 1000), city.timezone);
 
               return (
-                <div
-                  key={city.id}
-                  onClick={() => {
-                    onSelectCity(city.id);
-                    if (onCloseMobile) onCloseMobile();
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
+                <div key={city.id} className="city-card-wrapper">
+                  {isEditing && canDelete && (
+                    <button
+                      type="button"
+                      className="city-card-edit-delete"
+                      aria-label={`Elimina ${city.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteCity(city.id);
+                      }}
+                    >
+                      <Minus size={16} strokeWidth={2.6} />
+                    </button>
+                  )}
+
+                  <div
+                    onClick={() => {
+                      if (isEditing) return;
                       onSelectCity(city.id);
                       if (onCloseMobile) onCloseMobile();
-                    }
-                  }}
-                  style={{
-                    position: 'relative',
-                    minHeight: isSidebar ? 94 : 110,
-                    borderRadius: 18,
-                    background: bg,
-                    border: isSelected
-                      ? '1.5px solid rgba(255,255,255,0.68)'
-                      : '0.5px solid rgba(255,255,255,0.14)',
-                    padding: isSidebar ? '12px 14px' : '14px 16px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                        {city.isCurrentLocation && <Navigation size={12} fill="#FFF" />}
-                        <span
-                          style={{
-                            fontSize: isSidebar ? 17 : 20,
-                            fontWeight: 600,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            textShadow: '0 1px 8px rgba(0,0,0,0.35)',
-                          }}
-                        >
-                          {city.name}
-                        </span>
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (isEditing) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        onSelectCity(city.id);
+                        if (onCloseMobile) onCloseMobile();
+                      }
+                    }}
+                    style={{
+                      position: 'relative',
+                      flex: 1,
+                      minWidth: 0,
+                      minHeight: isSidebar ? 94 : 110,
+                      borderRadius: 18,
+                      background: bg,
+                      border: isSelected
+                        ? '1.5px solid rgba(255,255,255,0.68)'
+                        : '0.5px solid rgba(255,255,255,0.14)',
+                      padding: isSidebar ? '12px 14px' : '14px 16px',
+                      cursor: isEditing ? 'default' : 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                          {city.isCurrentLocation && <Navigation size={12} fill="#FFF" />}
+                          <span
+                            style={{
+                              fontSize: isSidebar ? 17 : 20,
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              textShadow: '0 1px 8px rgba(0,0,0,0.35)',
+                            }}
+                          >
+                            {city.name}
+                          </span>
+                        </div>
+                        <div className="tnum" style={{ fontSize: 12, color: 'rgba(255,255,255,0.82)', marginTop: 1 }}>
+                          {city.isCurrentLocation ? 'La meva ubicació' : localTime}
+                        </div>
                       </div>
-                      <div className="tnum" style={{ fontSize: 12, color: 'rgba(255,255,255,0.82)', marginTop: 1 }}>
-                        {city.isCurrentLocation ? 'La meva ubicació' : localTime}
-                      </div>
-                    </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span
                         className="tnum"
                         style={{
@@ -477,47 +571,39 @@ export const CityListPanel: React.FC<{
                           lineHeight: 1,
                           fontWeight: 200,
                           textShadow: '0 1px 8px rgba(0,0,0,0.35)',
+                          flexShrink: 0,
                         }}
                       >
                         {bundle ? `${Math.round(bundle.current.temperature)}°` : '–°'}
                       </span>
-                      {canDelete && (
-                        <button
-                          type="button"
-                          title="Elimina ciutat"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteCity(city.id);
-                          }}
-                          style={{
-                            width: 26,
-                            height: 26,
-                            borderRadius: '50%',
-                            border: 'none',
-                            background: 'rgba(0,0,0,0.28)',
-                            color: 'rgba(255,255,255,0.75)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 12.5 }}>
+                      <span style={{ color: 'rgba(255,255,255,0.88)' }}>
+                        {info ? info.description : 'Carregant…'}
+                      </span>
+                      {today && (
+                        <span className="tnum" style={{ fontWeight: 500 }}>
+                          Màx. {Math.round(today.tempMax)}°&nbsp;&nbsp;Mín. {Math.round(today.tempMin)}°
+                        </span>
                       )}
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 12.5 }}>
-                    <span style={{ color: 'rgba(255,255,255,0.88)' }}>
-                      {info ? info.description : 'Carregant…'}
-                    </span>
-                    {today && (
-                      <span className="tnum" style={{ fontWeight: 500 }}>
-                        Màx. {Math.round(today.tempMax)}° · Mín. {Math.round(today.tempMin)}°
-                      </span>
-                    )}
-                  </div>
+                  {!isEditing && canDelete && (
+                    <button
+                      type="button"
+                      className="city-card-hover-delete"
+                      title="Elimina ciutat"
+                      aria-label={`Elimina ${city.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDeleteCity(city.id);
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               );
             })}

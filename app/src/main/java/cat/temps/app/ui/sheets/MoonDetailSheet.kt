@@ -214,6 +214,7 @@ internal fun MoonDetailContent(
                 phaseFraction = activeMoonPoint.phaseFraction,
                 modifier = Modifier.size(156.dp),
                 showAtmosphericGlow = true,
+                oscillate = true,
             )
 
             Text(
