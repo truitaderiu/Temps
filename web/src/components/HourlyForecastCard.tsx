@@ -63,9 +63,9 @@ export const HourlyForecastCard: React.FC<{
   }, [stripHours]);
 
   const colPitch = 64; // 62px width + 2px gap
-  const anchorScrollLeft = nowSlotIndex > 0 ? Math.max(0, nowSlotIndex * colPitch - 18) : 0;
+  const anchorScrollLeft = nowSlotIndex * colPitch;
 
-  // Auto-scroll to "Ara" with small peek of the previous slot (matching Android)
+  // Auto-scroll to "Ara" flush with the leading edge (no clipped previous hour)
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || slots.length === 0) return;

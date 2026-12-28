@@ -117,20 +117,11 @@ fun HourlyForecastCard(
     val itemPitchPx = remember(density) {
         with(density) { (HourlyColumnWidth + HourlyColumnSpacing).toPx().coerceAtLeast(1f) }
     }
-    // Peek a small slice of the previous slot so "Ara" leads cleanly while signaling left scroll
-    val peekFromPrevPx = remember(density) {
-        with(density) { 18.dp.toPx() }
-    }
-    val anchorIndex = (nowSlotIndex - 1).coerceAtLeast(0)
-    val anchorScrollOffset = remember(nowSlotIndex, itemPitchPx, peekFromPrevPx) {
-        if (nowSlotIndex > 0) {
-            (itemPitchPx - peekFromPrevPx).roundToInt().coerceAtLeast(0)
-        } else {
-            0
-        }
-    }
-    val anchorTotalPx = remember(nowSlotIndex, anchorIndex, itemPitchPx, anchorScrollOffset) {
-        if (nowSlotIndex > 0) anchorIndex * itemPitchPx + anchorScrollOffset else 0f
+    // Anchor "Ara" flush with the leading edge so no previous hour peeks in clipped
+    val anchorIndex = nowSlotIndex
+    val anchorScrollOffset = 0
+    val anchorTotalPx = remember(nowSlotIndex, itemPitchPx) {
+        nowSlotIndex * itemPitchPx
     }
 
     // Initial auto-scroll to "Ara" keyed per city + nowSlotIndex
