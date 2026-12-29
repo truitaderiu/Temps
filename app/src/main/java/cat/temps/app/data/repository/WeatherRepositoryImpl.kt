@@ -618,9 +618,13 @@ class WeatherRepositoryImpl(
             ) {
                 val roomStations = xemaStationDao.getAll().map { it.toDomain() }
                 if (roomStations.isNotEmpty()) {
-                    inMemoryXemaStations = roomStations
+                    val (normalized, changed) = XemaParser.normalizeCachedStations(roomStations)
+                    if (changed) {
+                        xemaStationDao.replaceAll(normalized.map { it.toEntity(latestRoomCachedAt) })
+                    }
+                    inMemoryXemaStations = normalized
                     inMemoryXemaStationsCachedAt = latestRoomCachedAt
-                    return@withLock roomStations
+                    return@withLock normalized
                 }
             }
 
@@ -635,8 +639,13 @@ class WeatherRepositoryImpl(
             // Fallback to stale cached stations if network is unavailable.
             val stale = xemaStationDao.getAll().map { it.toDomain() }
             if (stale.isNotEmpty()) {
-                inMemoryXemaStations = stale
+                val (normalized, changed) = XemaParser.normalizeCachedStations(stale)
+                if (changed) {
+                    xemaStationDao.replaceAll(normalized.map { it.toEntity(latestRoomCachedAt ?: nowEpochSeconds) })
+                }
+                inMemoryXemaStations = normalized
                 inMemoryXemaStationsCachedAt = latestRoomCachedAt ?: 0L
+                return@withLock normalized
             }
             stale
         }
@@ -800,6 +809,9 @@ class WeatherRepositoryImpl(
                 return false
             }
             if (cachedBundle.city.name != city.name) {
+                return false
+            }
+            if ((cachedBundle.xemaTelemetry?.altitudeMeters ?: 0) > MeteocatXemaApi.MAX_VALID_CATALONIA_ALTITUDE_METERS) {
                 return false
             }
             val distanceKm = XemaParser.haversineDistanceKm(

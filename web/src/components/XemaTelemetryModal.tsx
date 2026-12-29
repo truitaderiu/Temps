@@ -115,12 +115,19 @@ export const XemaTelemetryModal: React.FC<{
     };
   }, [xema]);
 
+  const roundTo = (val: number, decimals: number): number =>
+    decimals === 0 ? Math.round(val) : Math.round(val * 10) / 10;
+
   const formatSignedDelta = (val: number | null, suffix: string, decimals = 1): string => {
     if (val === null || !Number.isFinite(val)) return '–';
-    const sign = val > 0.05 ? '+' : '';
-    const formatted = decimals === 0 ? `${Math.round(val)}` : formatDecimal1(val);
+    const rounded = roundTo(val, decimals);
+    const normalized = Object.is(rounded, -0) ? 0 : rounded;
+    const sign = normalized > 0 ? '+' : '';
+    const formatted = decimals === 0 ? `${normalized}` : formatDecimal1(normalized);
     return `${sign}${formatted}${suffix}`;
   };
+
+  const windDecimals = windUnit === 'MS' ? 1 : 0;
 
   const elevDiff = xema?.elevationDifferenceMeters ?? null;
   const elevMismatch = elevDiff !== null && Math.abs(elevDiff) > 300;
@@ -329,9 +336,10 @@ export const XemaTelemetryModal: React.FC<{
                   diffVal={
                     xema.modelComparisonGustsKmh !== null
                       ? formatSignedDelta(
-                          convertWindFromKmh(xema.xemaWindGustsKmh - xema.modelComparisonGustsKmh, windUnit),
+                          roundTo(convertWindFromKmh(xema.xemaWindGustsKmh, windUnit), windDecimals) -
+                            roundTo(convertWindFromKmh(xema.modelComparisonGustsKmh, windUnit), windDecimals),
                           ` ${windUnitLabel(windUnit)}`,
-                          0,
+                          windDecimals,
                         )
                       : '–'
                   }
@@ -347,9 +355,10 @@ export const XemaTelemetryModal: React.FC<{
                   diffVal={
                     currentModelWind !== null
                       ? formatSignedDelta(
-                          convertWindFromKmh(xema.xemaWindSpeedKmh - currentModelWind, windUnit),
+                          roundTo(convertWindFromKmh(xema.xemaWindSpeedKmh, windUnit), windDecimals) -
+                            roundTo(convertWindFromKmh(currentModelWind, windUnit), windDecimals),
                           ` ${windUnitLabel(windUnit)}`,
-                          0,
+                          windDecimals,
                         )
                       : '–'
                   }

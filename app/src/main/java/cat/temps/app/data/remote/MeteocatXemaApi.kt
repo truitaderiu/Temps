@@ -98,6 +98,9 @@ class MeteocatXemaApi(
         const val ACTIVE_STATION_STATUS = "2"
         const val DEFAULT_MAX_DISTANCE_KM = 15.0
         const val MAX_XEMA_ELEVATION_DIFF_METERS = 300
+        const val MAX_VALID_CATALONIA_ALTITUDE_METERS = 3200
+        internal const val MAX_SCALED_10X_ALTITUDE_METERS = 32_000
+        internal const val SCALED_10X_MULTIPLE_OF_TEN_RATIO = 0.8
         const val ELEVATION_PENALTY_KM_PER_100M = 4.0
         // XEMA publishes 30-min intervals with ~25–45 min Socrata ingestion delay; 90 min avoids false cutoffs
         const val FRESHNESS_MAX_AGE_SECONDS = 5400L
@@ -116,6 +119,7 @@ object XemaParser {
     private const val EARTH_RADIUS_KM = 6371.0088
     private const val MS_TO_KMH = 3.6
     private val VALID_STATUS_CODES = setOf("V", "T")
+    private val NAMED_ALTITUDE_REGEX = Regex("""\((\d+)\.(\d{3})\s*m\)""")
 
     // Verified Meteocat XEMA semi-hourly (DAT) variable codes from dataset 4fb2-n3yi
     private const val VAR_TEMP = "32"
@@ -137,8 +141,8 @@ object XemaParser {
     private const val VAR_WIND_DIR_2M = "47"
     private const val VAR_WIND_GUST_2M = "56"
 
-    fun parseActiveStations(dtos: List<XemaStationDto>): List<XemaStation> =
-        dtos.mapNotNull { dto ->
+    fun parseActiveStations(dtos: List<XemaStationDto>): List<XemaStation> {
+        val candidates = dtos.mapNotNull { dto ->
             if (dto.codiEstatEma != null && dto.codiEstatEma != MeteocatXemaApi.ACTIVE_STATION_STATUS) {
                 return@mapNotNull null
             }
@@ -146,18 +150,126 @@ object XemaParser {
             val name = dto.nomEstacio?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val lat = dto.latitud?.trim()?.toDoubleOrNull() ?: return@mapNotNull null
             val lon = dto.longitud?.trim()?.toDoubleOrNull() ?: return@mapNotNull null
-            val alt = dto.altitud?.trim()?.toDoubleOrNull()?.roundToInt() ?: 0
+            val rawAltStr = dto.altitud?.trim().orEmpty()
+            val rawAltDouble = rawAltStr.toDoubleOrNull()?.takeIf { it.isFinite() } ?: 0.0
             val municipality = dto.nomMunicipi?.trim()?.takeIf { it.isNotEmpty() } ?: name
 
-            XemaStation(
+            CandidateStation(
                 code = code,
                 name = name,
                 municipality = municipality,
                 latitude = lat,
                 longitude = lon,
-                altitudeMeters = alt,
+                rawAltStr = rawAltStr,
+                rawAltDouble = rawAltDouble,
             )
         }
+
+        if (candidates.isEmpty()) return emptyList()
+
+        val hasDecimalSeparator = candidates.any { '.' in it.rawAltStr || ',' in it.rawAltStr }
+        val hasImpossible10xValue = candidates.any {
+            it.rawAltDouble > MeteocatXemaApi.MAX_VALID_CATALONIA_ALTITUDE_METERS &&
+                it.rawAltDouble <= MeteocatXemaApi.MAX_SCALED_10X_ALTITUDE_METERS
+        }
+        val positiveInRange = candidates.filter {
+            it.rawAltDouble > 0.0 && it.rawAltDouble <= MeteocatXemaApi.MAX_SCALED_10X_ALTITUDE_METERS
+        }
+        val multipleOfTenRatio = if (positiveInRange.isEmpty()) {
+            0.0
+        } else {
+            positiveInRange.count { it.rawAltDouble.roundToInt() % 10 == 0 }.toDouble() / positiveInRange.size
+        }
+        val isScaledByTen = !hasDecimalSeparator &&
+            hasImpossible10xValue &&
+            multipleOfTenRatio >= MeteocatXemaApi.SCALED_10X_MULTIPLE_OF_TEN_RATIO
+
+        return candidates.map { candidate ->
+            XemaStation(
+                code = candidate.code,
+                name = candidate.name,
+                municipality = candidate.municipality,
+                latitude = candidate.latitude,
+                longitude = candidate.longitude,
+                altitudeMeters = normalizeRawAltitude(
+                    rawAlt = candidate.rawAltDouble,
+                    stationName = candidate.name,
+                    isScaledByTen = isScaledByTen,
+                ),
+            )
+        }
+    }
+
+    /**
+     * Self-heals cached [XemaStation] lists if they contain Socrata ×10 scaled altitudes or
+     * stripped-decimal float32 overflows. Returns the normalized list and whether any row changed.
+     */
+    fun normalizeCachedStations(stations: List<XemaStation>): Pair<List<XemaStation>, Boolean> {
+        if (stations.isEmpty()) return stations to false
+
+        val hasImpossible10xValue = stations.any {
+            it.altitudeMeters in (MeteocatXemaApi.MAX_VALID_CATALONIA_ALTITUDE_METERS + 1)..MeteocatXemaApi.MAX_SCALED_10X_ALTITUDE_METERS
+        }
+        val hasCorruptOverflow = stations.any {
+            it.altitudeMeters > MeteocatXemaApi.MAX_SCALED_10X_ALTITUDE_METERS || it.altitudeMeters < 0
+        }
+        if (!hasImpossible10xValue && !hasCorruptOverflow) {
+            return stations to false
+        }
+
+        val positiveInRange = stations.filter {
+            it.altitudeMeters in 1..MeteocatXemaApi.MAX_SCALED_10X_ALTITUDE_METERS
+        }
+        val multipleOfTenRatio = if (positiveInRange.isEmpty()) {
+            0.0
+        } else {
+            positiveInRange.count { it.altitudeMeters % 10 == 0 }.toDouble() / positiveInRange.size
+        }
+        val isScaledByTen = hasImpossible10xValue &&
+            multipleOfTenRatio >= MeteocatXemaApi.SCALED_10X_MULTIPLE_OF_TEN_RATIO
+
+        var changed = false
+        val normalized = stations.map { station ->
+            val fixedAlt = normalizeRawAltitude(
+                rawAlt = station.altitudeMeters.toDouble(),
+                stationName = station.name,
+                isScaledByTen = isScaledByTen,
+            )
+            if (fixedAlt != station.altitudeMeters) {
+                changed = true
+                station.copy(altitudeMeters = fixedAlt)
+            } else {
+                station
+            }
+        }
+        return normalized to changed
+    }
+
+    private fun normalizeRawAltitude(
+        rawAlt: Double,
+        stationName: String,
+        isScaledByTen: Boolean,
+    ): Int = when {
+        rawAlt > MeteocatXemaApi.MAX_SCALED_10X_ALTITUDE_METERS -> {
+            NAMED_ALTITUDE_REGEX.find(stationName)
+                ?.let { "${it.groupValues[1]}${it.groupValues[2]}".toIntOrNull() }
+                ?: 0
+        }
+        isScaledByTen || rawAlt > MeteocatXemaApi.MAX_VALID_CATALONIA_ALTITUDE_METERS -> {
+            (rawAlt / 10.0).roundToInt().coerceAtLeast(0)
+        }
+        else -> rawAlt.roundToInt().coerceAtLeast(0)
+    }
+
+    private data class CandidateStation(
+        val code: String,
+        val name: String,
+        val municipality: String,
+        val latitude: Double,
+        val longitude: Double,
+        val rawAltStr: String,
+        val rawAltDouble: Double,
+    )
 
     /**
      * Computes 3D mountain-aware effective distance (km):

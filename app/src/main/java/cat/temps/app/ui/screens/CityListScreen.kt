@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -85,6 +86,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -96,6 +98,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import cat.temps.app.BuildConfig
 import cat.temps.app.R
 import cat.temps.app.domain.model.CitySearchResult
 import cat.temps.app.domain.model.SavedCity
@@ -109,7 +112,9 @@ import cat.temps.app.ui.icons.WmoWeatherMapper
 import cat.temps.app.ui.radar.MapLocationPickerSheet
 import cat.temps.app.ui.shaders.computeSolarElevationNormalized
 import cat.temps.app.ui.shaders.weatherCardGradientColors
+import cat.temps.app.ui.sheets.AppUpdateSheet
 import cat.temps.app.ui.theme.TempsColors
+import cat.temps.app.ui.viewmodel.AppUpdateUiState
 import cat.temps.app.ui.viewmodel.WeatherUiState
 import cat.temps.app.ui.viewmodel.WeatherViewModel
 import kotlinx.coroutines.launch
@@ -141,6 +146,7 @@ fun CityListScreen(
     var displayCities by remember { mutableStateOf(uiState.savedCities) }
 
     val listState = rememberLazyListState()
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
@@ -388,6 +394,10 @@ fun CityListScreen(
                                 menuExpanded = false
                                 backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                             },
+                            onCheckForUpdates = {
+                                menuExpanded = false
+                                viewModel.checkForAppUpdate()
+                            },
                         )
                     }
                 }
@@ -572,6 +582,23 @@ fun CityListScreen(
                 }
             },
             onDismiss = viewModel::dismissMapPicker,
+        )
+    }
+
+    if (uiState.appUpdateState !is AppUpdateUiState.Hidden) {
+        AppUpdateSheet(
+            state = uiState.appUpdateState,
+            onDismiss = viewModel::dismissAppUpdate,
+            onRecheck = viewModel::checkForAppUpdate,
+            onDownload = viewModel::downloadAppUpdate,
+            onCancelDownload = viewModel::cancelAppUpdateDownload,
+            onRefreshPermission = viewModel::refreshInstallPermissionState,
+            buildPermissionIntent = viewModel::buildInstallPermissionIntent,
+            onLaunchInstaller = { apkFile ->
+                viewModel.buildInstallApkIntent(apkFile)?.let { intent ->
+                    runCatching { context.startActivity(intent) }
+                }
+            },
         )
     }
 }
@@ -790,6 +817,7 @@ private fun SettingsOverflowMenu(
     onToggleXema: (Boolean) -> Unit,
     onRequestForegroundLocation: () -> Unit,
     onRequestBackgroundLocation: () -> Unit,
+    onCheckForUpdates: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -967,6 +995,46 @@ private fun SettingsOverflowMenu(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+
+        HorizontalDivider(
+            color = Color.White.copy(alpha = 0.14f),
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onCheckForUpdates)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_check_updates),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = TempsColors.TextPrimary,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.settings_current_version_format, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = TempsColors.TextSecondary,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = TempsColors.AccentCyan,
+                modifier = Modifier.size(19.dp),
+            )
         }
     }
 }

@@ -356,4 +356,22 @@
     <string name="metric_moon">Lluna</string>
     <string name="metric_sun">Sortida i posta de sol</string>
     <string name="metric_averages">Mitjanes</string>
+
+    <!-- In-app OTA updates -->
+    <string name="settings_check_updates">Cerca actualitzacions</string>
+    <string name="settings_current_version_format">Versió actual: v%1$s</string>
+    <string name="update_sheet_title">Actualització de Temps</string>
+    <string name="update_checking">Comprovant si hi ha noves versions…</string>
+    <string name="update_up_to_date_title">Ja tens l\'última versió</string>
+    <string name="update_up_to_date_desc">Tens instal·lada la versió v%1$s i no hi ha cap actualització disponible ara mateix.</string>
+    <string name="update_available_title">Nova versió disponible: v%1$s</string>
+    <string name="update_download_install">Descarrega i instal·la</string>
+    <string name="update_downloading">Descarregant Temps v%1$s…</string>
+    <string name="update_cancel">Cancel·la</string>
+    <string name="update_install_now">Instal·la ara</string>
+    <string name="update_permission_title">Permís d\'instal·lació necessari</string>
+    <string name="update_permission_desc">Activa «Permet d\'aquesta font» als ajustaments d\'Android per poder instal·lar l\'actualització directament des de l\'app.</string>
+    <string name="update_permission_open">Obre els ajustaments</string>
+    <string name="update_recheck">Torna a comprovar</string>
+    <string name="update_close">Tanca</string>
 </resources>

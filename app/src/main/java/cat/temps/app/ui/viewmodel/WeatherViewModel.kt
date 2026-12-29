@@ -1,11 +1,16 @@
 package cat.temps.app.ui.viewmodel
 
+import android.content.Intent
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import cat.temps.app.data.remote.XemaParser
+import cat.temps.app.data.update.AppReleaseInfo
+import cat.temps.app.data.update.AppUpdateCheckResult
+import cat.temps.app.data.update.AppUpdateManager
 import cat.temps.app.di.AppContainer
+import java.io.File
 import cat.temps.app.domain.model.CitySearchResult
 import cat.temps.app.domain.model.PinLocationInspection
 import cat.temps.app.domain.model.RadarTimeline
@@ -50,6 +55,28 @@ data class RadarSheetRequest(
 )
 
 @Immutable
+sealed interface AppUpdateUiState {
+    data object Hidden : AppUpdateUiState
+    data object Checking : AppUpdateUiState
+    data class UpToDate(val currentVersion: String, val latestVersion: String?) : AppUpdateUiState
+    data class Available(val release: AppReleaseInfo) : AppUpdateUiState
+    data class Downloading(
+        val release: AppReleaseInfo,
+        val bytesRead: Long,
+        val totalBytes: Long,
+    ) : AppUpdateUiState
+    data class ReadyToInstall(
+        val release: AppReleaseInfo,
+        val apkFile: File,
+        val needsPermission: Boolean,
+    ) : AppUpdateUiState
+    data class Error(
+        val message: String,
+        val retryRelease: AppReleaseInfo? = null,
+    ) : AppUpdateUiState
+}
+
+@Immutable
 data class WeatherUiState(
     val savedCities: List<SavedCity> = emptyList(),
     val weatherByCityId: Map<String, WeatherBundle> = emptyMap(),
@@ -72,6 +99,7 @@ data class WeatherUiState(
     val activeXemaCityId: String? = null,
     val activeRadarRequest: RadarSheetRequest? = null,
     val showMapPicker: Boolean = false,
+    val appUpdateState: AppUpdateUiState = AppUpdateUiState.Hidden,
 ) {
     val activeCityIndex: Int
         get() {
@@ -88,6 +116,7 @@ class WeatherViewModel(
     private val radarRepository: RadarRepository,
     private val settingsRepository: SettingsRepository,
     private val locationProvider: LocationProvider,
+    private val appUpdateManager: AppUpdateManager? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -104,6 +133,8 @@ class WeatherViewModel(
     private var lastLocationRefreshEpochSeconds: Long = 0L
     private var locationJob: Job? = null
     private var radarJob: Job? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
 
     init {
         observeSettings()
@@ -674,6 +705,111 @@ class WeatherViewModel(
         _uiState.update { it.copy(showMapPicker = false) }
     }
 
+    fun checkForAppUpdate() {
+        val manager = appUpdateManager ?: return
+        updateCheckJob?.cancel()
+        updateDownloadJob?.cancel()
+        _uiState.update { it.copy(appUpdateState = AppUpdateUiState.Checking) }
+        updateCheckJob = viewModelScope.launch {
+            val nextState = when (val result = manager.checkLatestRelease()) {
+                is AppUpdateCheckResult.UpdateAvailable -> AppUpdateUiState.Available(result.release)
+                is AppUpdateCheckResult.UpToDate -> AppUpdateUiState.UpToDate(
+                    currentVersion = result.currentVersion,
+                    latestVersion = result.latestVersion,
+                )
+                is AppUpdateCheckResult.Error -> AppUpdateUiState.Error(message = result.message)
+            }
+            _uiState.update { it.copy(appUpdateState = nextState) }
+        }
+    }
+
+    fun downloadAppUpdate(release: AppReleaseInfo) {
+        val manager = appUpdateManager ?: return
+        updateDownloadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                appUpdateState = AppUpdateUiState.Downloading(
+                    release = release,
+                    bytesRead = 0L,
+                    totalBytes = release.apkSizeBytes,
+                )
+            )
+        }
+        updateDownloadJob = viewModelScope.launch {
+            val result = manager.downloadApk(release) { bytesRead, totalBytes ->
+                _uiState.update { current ->
+                    if (current.appUpdateState is AppUpdateUiState.Downloading) {
+                        current.copy(
+                            appUpdateState = AppUpdateUiState.Downloading(
+                                release = release,
+                                bytesRead = bytesRead,
+                                totalBytes = totalBytes,
+                            )
+                        )
+                    } else {
+                        current
+                    }
+                }
+            }
+            result.fold(
+                onSuccess = { apkFile ->
+                    _uiState.update {
+                        it.copy(
+                            appUpdateState = AppUpdateUiState.ReadyToInstall(
+                                release = release,
+                                apkFile = apkFile,
+                                needsPermission = !manager.canInstallPackages(),
+                            )
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    val msg = error.message?.takeIf { it.isNotBlank() }
+                        ?: "No s'ha pogut descarregar l'actualització."
+                    _uiState.update {
+                        it.copy(
+                            appUpdateState = AppUpdateUiState.Error(
+                                message = msg,
+                                retryRelease = release,
+                            )
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.update { current ->
+            val dl = current.appUpdateState as? AppUpdateUiState.Downloading ?: return@update current
+            current.copy(appUpdateState = AppUpdateUiState.Available(dl.release))
+        }
+    }
+
+    fun refreshInstallPermissionState() {
+        val manager = appUpdateManager ?: return
+        _uiState.update { current ->
+            val ready = current.appUpdateState as? AppUpdateUiState.ReadyToInstall ?: return@update current
+            current.copy(
+                appUpdateState = ready.copy(needsPermission = !manager.canInstallPackages())
+            )
+        }
+    }
+
+    fun dismissAppUpdate() {
+        updateCheckJob?.cancel()
+        updateDownloadJob?.cancel()
+        _uiState.update { it.copy(appUpdateState = AppUpdateUiState.Hidden) }
+    }
+
+    fun buildInstallPermissionIntent(): Intent? =
+        appUpdateManager?.buildInstallPermissionIntent()
+
+    fun buildInstallApkIntent(apkFile: File): Intent? =
+        appUpdateManager?.buildInstallApkIntent(apkFile)
+
     companion object {
         private const val STALE_THRESHOLD_SECONDS = 15L * 60L
         private const val RADAR_STALE_SECONDS = 10L * 60L
@@ -693,6 +829,7 @@ class WeatherViewModelFactory(
                 radarRepository = appContainer.radarRepository,
                 settingsRepository = appContainer.settingsRepository,
                 locationProvider = appContainer.locationProvider,
+                appUpdateManager = appContainer.appUpdateManager,
             ) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

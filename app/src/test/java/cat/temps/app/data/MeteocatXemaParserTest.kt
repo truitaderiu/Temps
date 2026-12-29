@@ -187,4 +187,159 @@ class MeteocatXemaParserTest {
         // Returned distance is still true horizontal km (~9 km)
         assertTrue(match3d.second in 8.0..10.5)
     }
+
+    @Test
+    fun parseActiveStations_normalizesSocrata10xScaledAltitudesAndFixesPradesSelection() {
+        val rawJson = """
+            [
+              {
+                "codi_estacio": "XR",
+                "nom_estacio": "Prades",
+                "latitud": "41.31481",
+                "longitud": "0.98161",
+                "altitud": "9270",
+                "nom_municipi": "Prades",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "CW",
+                "nom_estacio": "l'Espluga de Francolí",
+                "latitud": "41.39242",
+                "longitud": "1.09895",
+                "altitud": "4460",
+                "nom_municipi": "L'Espluga de Francolí",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "X4",
+                "nom_estacio": "Barcelona - el Raval",
+                "latitud": "41.38386",
+                "longitud": "2.16774",
+                "altitud": "330",
+                "nom_municipi": "Barcelona",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "Z2",
+                "nom_estacio": "Boí (2.537 m)",
+                "latitud": "42.46603",
+                "longitud": "0.88403",
+                "altitud": "25370",
+                "nom_municipi": "La Vall de Boí",
+                "codi_estat_ema": "2"
+              }
+            ]
+        """.trimIndent()
+
+        val dtos = json.decodeFromString<List<XemaStationDto>>(rawJson)
+        val stations = XemaParser.parseActiveStations(dtos)
+
+        assertEquals(4, stations.size)
+        val byCode = stations.associateBy { it.code }
+        assertEquals(927, byCode.getValue("XR").altitudeMeters)
+        assertEquals(446, byCode.getValue("CW").altitudeMeters)
+        assertEquals(33, byCode.getValue("X4").altitudeMeters)
+        assertEquals(2537, byCode.getValue("Z2").altitudeMeters)
+
+        val match = XemaParser.findNearestStation(
+            latitude = 41.3094,
+            longitude = 0.9875,
+            stations = stations,
+            locationElevationMeters = 951,
+        )
+        assertNotNull(match)
+        assertEquals("XR", match!!.first.code)
+        assertTrue(match.second < 1.5)
+    }
+
+    @Test
+    fun parseActiveStations_sanitizesSingleOutlierAndFloat32OverflowWithoutScalingValidCatalog() {
+        val rawJson = """
+            [
+              {
+                "codi_estacio": "X4",
+                "nom_estacio": "Barcelona - el Raval",
+                "latitud": "41.38386",
+                "longitud": "2.16774",
+                "altitud": "33",
+                "nom_municipi": "Barcelona",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "XF",
+                "nom_estacio": "Sabadell - Parc Agrari",
+                "latitud": "41.56568",
+                "longitud": "2.06955",
+                "altitud": "259",
+                "nom_municipi": "Sabadell",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "XR",
+                "nom_estacio": "Prades",
+                "latitud": "41.31481",
+                "longitud": "0.98161",
+                "altitud": "927",
+                "nom_municipi": "Prades",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "CW",
+                "nom_estacio": "l'Espluga de Francolí",
+                "latitud": "41.39242",
+                "longitud": "1.09895",
+                "altitud": "4460",
+                "nom_municipi": "L'Espluga de Francolí",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "CX",
+                "nom_estacio": "Vic - 1",
+                "latitud": "41.93000",
+                "longitud": "2.25000",
+                "altitud": "49779998779296875",
+                "nom_municipi": "Vic",
+                "codi_estat_ema": "2"
+              },
+              {
+                "codi_estacio": "Z7",
+                "nom_estacio": "Espot (2.519 m)",
+                "latitud": "42.53410",
+                "longitud": "1.05474",
+                "altitud": "251900000000000",
+                "nom_municipi": "Espot",
+                "codi_estat_ema": "2"
+              }
+            ]
+        """.trimIndent()
+
+        val dtos = json.decodeFromString<List<XemaStationDto>>(rawJson)
+        val byCode = XemaParser.parseActiveStations(dtos).associateBy { it.code }
+
+        assertEquals(33, byCode.getValue("X4").altitudeMeters)
+        assertEquals(259, byCode.getValue("XF").altitudeMeters)
+        assertEquals(927, byCode.getValue("XR").altitudeMeters)
+        assertEquals(446, byCode.getValue("CW").altitudeMeters)
+        assertEquals(0, byCode.getValue("CX").altitudeMeters)
+        assertEquals(2519, byCode.getValue("Z7").altitudeMeters)
+    }
+
+    @Test
+    fun normalizeCachedStations_healsCorruptedCacheAndLeavesCleanCacheUnchanged() {
+        val corrupted = listOf(
+            cat.temps.app.data.remote.XemaStation("XR", "Prades", "Prades", 41.31481, 0.98161, 9270),
+            cat.temps.app.data.remote.XemaStation("CW", "l'Espluga de Francolí", "L'Espluga de Francolí", 41.39242, 1.09895, 4460),
+            cat.temps.app.data.remote.XemaStation("X4", "Barcelona - el Raval", "Barcelona", 41.38386, 2.16774, 330),
+        )
+
+        val (healed, changedFirst) = XemaParser.normalizeCachedStations(corrupted)
+        assertTrue(changedFirst)
+        assertEquals(927, healed[0].altitudeMeters)
+        assertEquals(446, healed[1].altitudeMeters)
+        assertEquals(33, healed[2].altitudeMeters)
+
+        val (rechecked, changedSecond) = XemaParser.normalizeCachedStations(healed)
+        assertTrue(!changedSecond)
+        assertEquals(healed, rechecked)
+    }
 }

@@ -140,9 +140,114 @@ export async function reverseGeocode(lat: number, lon: number): Promise<{
 }
 
 // --- Meteocat XEMA ---
+export const MAX_VALID_CATALONIA_ALTITUDE_METERS = 3200;
+const MAX_SCALED_10X_ALTITUDE_METERS = 32000;
+const SCALED_10X_MULTIPLE_OF_TEN_RATIO = 0.8;
+const NAMED_ALTITUDE_REGEX = /\((\d+)\.(\d{3})\s*m\)/;
 const XEMA_STATIONS_CACHE_KEY = 'temps_xema_stations_v1';
 const XEMA_CACHE_TTL_MS = 24 * 3600 * 1000;
 let memXemaStations: XemaStation[] | null = null;
+
+function normalizeRawAltitude(rawAlt: number, stationName: string, isScaledByTen: boolean): number {
+  if (rawAlt > MAX_SCALED_10X_ALTITUDE_METERS) {
+    const match = stationName.match(NAMED_ALTITUDE_REGEX);
+    return match ? parseInt(`${match[1]}${match[2]}`, 10) : 0;
+  }
+  if (isScaledByTen || rawAlt > MAX_VALID_CATALONIA_ALTITUDE_METERS) {
+    return Math.max(0, Math.round(rawAlt / 10));
+  }
+  return Math.max(0, Math.round(rawAlt));
+}
+
+function parseActiveXemaStations(dtos: any[]): XemaStation[] {
+  const candidates: Array<{
+    code: string;
+    name: string;
+    municipality: string;
+    latitude: number;
+    longitude: number;
+    rawAltStr: string;
+    rawAltNum: number;
+  }> = [];
+
+  for (const d of dtos) {
+    const code = d.codi_estacio?.trim();
+    const name = d.nom_estacio?.trim();
+    const lat = parseFloat(d.latitud);
+    const lon = parseFloat(d.longitud);
+    if (!code || !name || Number.isNaN(lat) || Number.isNaN(lon)) continue;
+    const rawAltStr = String(d.altitud ?? '').trim();
+    const parsedAlt = parseFloat(rawAltStr);
+    candidates.push({
+      code,
+      name,
+      municipality: d.nom_municipi?.trim() || name,
+      latitude: lat,
+      longitude: lon,
+      rawAltStr,
+      rawAltNum: Number.isFinite(parsedAlt) ? parsedAlt : 0,
+    });
+  }
+  if (candidates.length === 0) return [];
+
+  const hasDecimalSeparator = candidates.some((c) => c.rawAltStr.includes('.') || c.rawAltStr.includes(','));
+  const hasImpossible10xValue = candidates.some(
+    (c) => c.rawAltNum > MAX_VALID_CATALONIA_ALTITUDE_METERS && c.rawAltNum <= MAX_SCALED_10X_ALTITUDE_METERS,
+  );
+  const positiveInRange = candidates.filter(
+    (c) => c.rawAltNum > 0 && c.rawAltNum <= MAX_SCALED_10X_ALTITUDE_METERS,
+  );
+  const multipleOfTenRatio =
+    positiveInRange.length === 0
+      ? 0
+      : positiveInRange.filter((c) => Math.round(c.rawAltNum) % 10 === 0).length / positiveInRange.length;
+  const isScaledByTen =
+    !hasDecimalSeparator && hasImpossible10xValue && multipleOfTenRatio >= SCALED_10X_MULTIPLE_OF_TEN_RATIO;
+
+  return candidates.map((c) => ({
+    code: c.code,
+    name: c.name,
+    municipality: c.municipality,
+    latitude: c.latitude,
+    longitude: c.longitude,
+    altitudeMeters: normalizeRawAltitude(c.rawAltNum, c.name, isScaledByTen),
+  }));
+}
+
+export function normalizeXemaStations(stations: XemaStation[]): {
+  stations: XemaStation[];
+  changed: boolean;
+} {
+  if (stations.length === 0) return { stations, changed: false };
+  const hasImpossible10xValue = stations.some(
+    (s) => s.altitudeMeters > MAX_VALID_CATALONIA_ALTITUDE_METERS && s.altitudeMeters <= MAX_SCALED_10X_ALTITUDE_METERS,
+  );
+  const hasCorruptOverflow = stations.some(
+    (s) => s.altitudeMeters > MAX_SCALED_10X_ALTITUDE_METERS || s.altitudeMeters < 0,
+  );
+  if (!hasImpossible10xValue && !hasCorruptOverflow) {
+    return { stations, changed: false };
+  }
+  const positiveInRange = stations.filter(
+    (s) => s.altitudeMeters > 0 && s.altitudeMeters <= MAX_SCALED_10X_ALTITUDE_METERS,
+  );
+  const multipleOfTenRatio =
+    positiveInRange.length === 0
+      ? 0
+      : positiveInRange.filter((s) => s.altitudeMeters % 10 === 0).length / positiveInRange.length;
+  const isScaledByTen = hasImpossible10xValue && multipleOfTenRatio >= SCALED_10X_MULTIPLE_OF_TEN_RATIO;
+
+  let changed = false;
+  const normalized = stations.map((s) => {
+    const fixedAlt = normalizeRawAltitude(s.altitudeMeters, s.name, isScaledByTen);
+    if (fixedAlt !== s.altitudeMeters) {
+      changed = true;
+      return { ...s, altitudeMeters: fixedAlt };
+    }
+    return s;
+  });
+  return { stations: normalized, changed };
+}
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371.0088;
@@ -161,8 +266,16 @@ async function getActiveXemaStations(): Promise<XemaStation[]> {
     if (raw) {
       const parsed = JSON.parse(raw) as { ts: number; stations: XemaStation[] };
       if (Date.now() - parsed.ts < XEMA_CACHE_TTL_MS && parsed.stations.length > 0) {
-        memXemaStations = parsed.stations;
-        return parsed.stations;
+        const { stations, changed } = normalizeXemaStations(parsed.stations);
+        if (changed) {
+          try {
+            localStorage.setItem(XEMA_STATIONS_CACHE_KEY, JSON.stringify({ ts: parsed.ts, stations }));
+          } catch {
+            // ignore storage error
+          }
+        }
+        memXemaStations = stations;
+        return stations;
       }
     }
   } catch {
@@ -171,22 +284,7 @@ async function getActiveXemaStations(): Promise<XemaStation[]> {
   try {
     const url = `${XEMA_STATIONS_URL}?$where=${encodeURIComponent("codi_estat_ema='2'")}&$limit=500`;
     const dtos = await fetchJson<any[]>(url, 12000);
-    const stations: XemaStation[] = [];
-    for (const d of dtos) {
-      const code = d.codi_estacio?.trim();
-      const name = d.nom_estacio?.trim();
-      const lat = parseFloat(d.latitud);
-      const lon = parseFloat(d.longitud);
-      if (!code || !name || Number.isNaN(lat) || Number.isNaN(lon)) continue;
-      stations.push({
-        code,
-        name,
-        municipality: d.nom_municipi?.trim() || name,
-        latitude: lat,
-        longitude: lon,
-        altitudeMeters: Math.round(parseFloat(d.altitud) || 0),
-      });
-    }
+    const stations = parseActiveXemaStations(dtos);
     memXemaStations = stations;
     try {
       localStorage.setItem(XEMA_STATIONS_CACHE_KEY, JSON.stringify({ ts: Date.now(), stations }));

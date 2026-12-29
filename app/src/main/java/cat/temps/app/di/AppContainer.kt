@@ -17,6 +17,7 @@ import cat.temps.app.data.repository.MapGridRepositoryImpl
 import cat.temps.app.data.repository.RadarRepositoryImpl
 import cat.temps.app.data.repository.SettingsRepositoryImpl
 import cat.temps.app.data.repository.WeatherRepositoryImpl
+import cat.temps.app.data.update.AppUpdateManager
 import cat.temps.app.domain.repository.LocationProvider
 import cat.temps.app.domain.repository.MapGridRepository
 import cat.temps.app.domain.repository.RadarRepository
@@ -78,6 +79,10 @@ class AppContainer(
 
     val locationProvider: LocationProvider by lazy {
         FusedLocationProviderImpl(context = applicationContext)
+    }
+
+    val appUpdateManager: AppUpdateManager by lazy {
+        AppUpdateManager(context = applicationContext, httpClient = httpClient)
     }
 
     fun scheduleBackgroundSync() {

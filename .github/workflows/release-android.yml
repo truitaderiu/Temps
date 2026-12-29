@@ -1,0 +1,75 @@
+name: Release Temps Android APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Validate release signing secret
+        env:
+          TEMPS_KEYSTORE_BASE64: ${{ secrets.TEMPS_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$TEMPS_KEYSTORE_BASE64" ]; then
+            echo "::error::Falta el secret TEMPS_KEYSTORE_BASE64 al repositori."
+            echo "Configura'l amb: base64 -i app/release-keystore.jks | pbcopy"
+            echo "i desa'l a Settings -> Secrets and variables -> Actions -> TEMPS_KEYSTORE_BASE64."
+            exit 1
+          fi
+
+      - name: Decode release keystore
+        env:
+          TEMPS_KEYSTORE_BASE64: ${{ secrets.TEMPS_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$TEMPS_KEYSTORE_BASE64" | base64 --decode > app/release-keystore.jks
+
+      - name: Run unit tests and assemble signed release APK
+        env:
+          TEMPS_KEYSTORE_PASSWORD: ${{ secrets.TEMPS_KEYSTORE_PASSWORD || 'temps-local-release' }}
+          TEMPS_KEY_ALIAS: ${{ secrets.TEMPS_KEY_ALIAS || 'temps' }}
+          TEMPS_KEY_PASSWORD: ${{ secrets.TEMPS_KEY_PASSWORD || 'temps-local-release' }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Prepare versioned APK artifact
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VER_NAME="$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)"
+            TAG="v${VER_NAME}"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "Temps-${TAG}.apk"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Temps-*.apk
+          generate_release_notes: true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Temps-${{ steps.version.outputs.tag }}
+          path: Temps-*.apk

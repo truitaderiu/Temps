@@ -321,6 +321,7 @@ When multiple models are requested in `models=`, every key in `hourly`, `hourly_
    - **Rule**: Keep Open-Meteo `pressure_msl` for the Pressure card, OR if displaying XEMA pressure reduced to MSL, apply the hypsometric reduction:  
      `P_msl = P_station * (1 - (0.0065 * alt_m) / (T_c + 0.0065 * alt_m + 273.15)).pow(-5.257)` (gives `1030.2 hPa` from `D5`'s `981.2 hPa`!).
 6. **Group by latest `data_lectura`**: Always take `val latestTs = rows.maxOf { it.dataLectura }` and aggregate only rows matching `latestTs` so temperature, humidity, and wind come from the exact same 30-min window.
+7. **2026-12-28 Socrata `yqwd-vj5e` `altitud` ETL locale bug (×10 scaling)**: An upstream ETL update stripped decimal dots from `altitud` (turning `446.0` → `"4460"`, `927.0` → `"9270"`, `2537.0` → `"25370"`, `33.0` → `"330"` across all 188 active stations, plus float32 overflow strings like `"49779998779296875"` on inactive stations). Both Android and Web auto-detect catalog-wide ×10 scaling (no decimal separator, at least one station in `(3200, 32000]`, and `≥ 80%` multiples of 10) and divide by 10—reverting automatically once Meteocat restores decimal meters—while also sanitizing single outliers `> 3200 m` and recovering explicit `"(X.XXX m)"` names on overflow `> 32000`.
 
 ---
 

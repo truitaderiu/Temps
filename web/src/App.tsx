@@ -18,6 +18,7 @@ import type {
   WindUnit,
 } from './domain/models';
 import {
+  MAX_VALID_CATALONIA_ALTITUDE_METERS,
   fetchClimateAverages,
   fetchNearestXemaMatch,
   fetchOpenMeteoAirQuality,
@@ -201,7 +202,9 @@ export const App: React.FC = () => {
     async (city: SavedCity, force = false) => {
       const existing = weatherByCityId[city.id];
       const nowSec = Math.floor(Date.now() / 1000);
-      if (!force && existing && nowSec - existing.fetchedAtEpochSeconds < 900) {
+      const hasInvalidXemaAltitude =
+        (existing?.xemaTelemetry?.altitudeMeters ?? 0) > MAX_VALID_CATALONIA_ALTITUDE_METERS;
+      if (!force && existing && !hasInvalidXemaAltitude && nowSec - existing.fetchedAtEpochSeconds < 900) {
         return;
       }
 
