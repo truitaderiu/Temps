@@ -100,7 +100,7 @@ class AppUpdateManagerTest {
                 )
             }
         )
-        val api = AppUpdateApi(client)
+        val api = AppUpdateApi(client, fallbackManifestUrl = null)
 
         val result = api.checkLatestRelease("1.1.0")
         assertTrue(result is AppUpdateCheckResult.UpdateAvailable)
@@ -121,7 +121,8 @@ class AppUpdateManagerTest {
                         headers = jsonHeaders,
                     )
                 }
-            )
+            ),
+            fallbackManifestUrl = null,
         )
         val sameResult = sameVersionApi.checkLatestRelease("1.1.0")
         assertTrue(sameResult is AppUpdateCheckResult.UpToDate)
@@ -136,7 +137,8 @@ class AppUpdateManagerTest {
                         headers = jsonHeaders,
                     )
                 }
-            )
+            ),
+            fallbackManifestUrl = null,
         )
         val notFoundResult = notFoundApi.checkLatestRelease("1.1.0")
         assertTrue(notFoundResult is AppUpdateCheckResult.UpToDate)
@@ -151,10 +153,96 @@ class AppUpdateManagerTest {
                         headers = jsonHeaders,
                     )
                 }
-            )
+            ),
+            fallbackManifestUrl = null,
         )
         val noApkResult = noApkApi.checkLatestRelease("1.1.0")
         assertTrue(noApkResult is AppUpdateCheckResult.Error)
+    }
+
+    @Test
+    fun checkLatestRelease_usesPagesFallbackWhenReleases404AndPicksNewerVersion() = runTest {
+        val fallbackClient = HttpClientFactory.create(
+            MockEngine { request ->
+                if (request.url.toString() == AppUpdateApi.GITHUB_LATEST_RELEASE_URL) {
+                    respond(
+                        content = """{"message": "Not Found"}""",
+                        status = HttpStatusCode.NotFound,
+                        headers = jsonHeaders,
+                    )
+                } else {
+                    respond(
+                        content = """
+                            {
+                              "tag_name": "v1.1.1",
+                              "name": "Temps v1.1.1 (prova OTA)",
+                              "body": "Prova d'actualització sense USB",
+                              "draft": false,
+                              "prerelease": false,
+                              "html_url": "https://truitaderiu.github.io/Temps/",
+                              "assets": [
+                                {
+                                  "name": "Temps-v1.1.1.apk",
+                                  "browser_download_url": "https://truitaderiu.github.io/Temps/updates/Temps-v1.1.1.apk",
+                                  "size": 6800000
+                                }
+                              ]
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            }
+        )
+        val fallbackResult = AppUpdateApi(fallbackClient).checkLatestRelease("1.1.0")
+        assertTrue(fallbackResult is AppUpdateCheckResult.UpdateAvailable)
+        assertEquals("1.1.1", (fallbackResult as AppUpdateCheckResult.UpdateAvailable).release.versionName)
+
+        val bothClient = HttpClientFactory.create(
+            MockEngine { request ->
+                if (request.url.toString() == AppUpdateApi.GITHUB_LATEST_RELEASE_URL) {
+                    respond(
+                        content = """
+                            {
+                              "tag_name": "v1.1.2",
+                              "name": "Temps v1.1.2",
+                              "assets": [
+                                {
+                                  "name": "Temps-v1.1.2.apk",
+                                  "browser_download_url": "https://github.com/truitaderiu/Temps/releases/download/v1.1.2/Temps-v1.1.2.apk",
+                                  "size": 6900000
+                                }
+                              ]
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                } else {
+                    respond(
+                        content = """
+                            {
+                              "tag_name": "v1.1.1",
+                              "name": "Temps v1.1.1",
+                              "assets": [
+                                {
+                                  "name": "Temps-v1.1.1.apk",
+                                  "browser_download_url": "https://truitaderiu.github.io/Temps/updates/Temps-v1.1.1.apk",
+                                  "size": 6800000
+                                }
+                              ]
+                            }
+                        """.trimIndent(),
+                        status = HttpStatusCode.OK,
+                        headers = jsonHeaders,
+                    )
+                }
+            }
+        )
+        val bothResult = AppUpdateApi(bothClient).checkLatestRelease("1.1.0")
+        assertTrue(bothResult is AppUpdateCheckResult.UpdateAvailable)
+        assertEquals("1.1.2", (bothResult as AppUpdateCheckResult.UpdateAvailable).release.versionName)
     }
 
     @Test

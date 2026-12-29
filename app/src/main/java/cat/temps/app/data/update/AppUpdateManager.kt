@@ -77,6 +77,7 @@ object AppVersionComparator {
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
         "uploads.github.com",
+        "truitaderiu.github.io",
     )
 
     fun normalizeVersion(raw: String): String =
@@ -130,12 +131,60 @@ object AppVersionComparator {
 class AppUpdateApi(
     private val httpClient: HttpClient,
     private val latestReleaseUrl: String = GITHUB_LATEST_RELEASE_URL,
+    private val fallbackManifestUrl: String? = GITHUB_PAGES_MANIFEST_URL,
 ) {
     suspend fun checkLatestRelease(currentVersion: String): AppUpdateCheckResult {
+        val primary = fetchReleaseEndpoint(
+            url = latestReleaseUrl,
+            currentVersion = currentVersion,
+            sendGitHubApiHeaders = true,
+        )
+        val fallbackUrl = fallbackManifestUrl?.takeIf { it.isNotBlank() }
+            ?: return primary
+
+        val fallback = fetchReleaseEndpoint(
+            url = fallbackUrl,
+            currentVersion = currentVersion,
+            sendGitHubApiHeaders = false,
+        )
+
+        return combineResults(primary, fallback)
+    }
+
+    private fun combineResults(
+        primary: AppUpdateCheckResult,
+        fallback: AppUpdateCheckResult,
+    ): AppUpdateCheckResult {
+        if (primary is AppUpdateCheckResult.UpdateAvailable && fallback is AppUpdateCheckResult.UpdateAvailable) {
+            return if (AppVersionComparator.isNewer(fallback.release.versionName, primary.release.versionName)) {
+                fallback
+            } else {
+                primary
+            }
+        }
+        if (primary is AppUpdateCheckResult.UpdateAvailable) return primary
+        if (fallback is AppUpdateCheckResult.UpdateAvailable) return fallback
+        if (primary is AppUpdateCheckResult.UpToDate && fallback is AppUpdateCheckResult.UpToDate) {
+            return if (primary.latestVersion != null) primary else fallback
+        }
+        if (primary is AppUpdateCheckResult.UpToDate) return primary
+        if (fallback is AppUpdateCheckResult.UpToDate) return fallback
+        return primary
+    }
+
+    private suspend fun fetchReleaseEndpoint(
+        url: String,
+        currentVersion: String,
+        sendGitHubApiHeaders: Boolean,
+    ): AppUpdateCheckResult {
         return try {
-            val dto: GitHubReleaseDto = httpClient.get(latestReleaseUrl) {
-                header(HttpHeaders.Accept, "application/vnd.github+json")
-                header("X-GitHub-Api-Version", "2022-11-28")
+            val dto: GitHubReleaseDto = httpClient.get(url) {
+                if (sendGitHubApiHeaders) {
+                    header(HttpHeaders.Accept, "application/vnd.github+json")
+                    header("X-GitHub-Api-Version", "2022-11-28")
+                } else {
+                    header(HttpHeaders.Accept, "application/json")
+                }
             }.body()
 
             if (dto.draft || dto.prerelease) {
@@ -283,6 +332,8 @@ class AppUpdateApi(
     companion object {
         const val GITHUB_LATEST_RELEASE_URL =
             "https://api.github.com/repos/truitaderiu/Temps/releases/latest"
+        const val GITHUB_PAGES_MANIFEST_URL =
+            "https://truitaderiu.github.io/Temps/updates/latest.json"
         private const val PROGRESS_REPORT_STEP_BYTES = 64L * 1024L
     }
 }
