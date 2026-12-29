@@ -6,9 +6,13 @@ import type {
   RadarTimeline,
   SpatialGridData,
   WeatherMapLayer,
+  XemaHistoryPoint,
+  XemaMapObservation,
+  XemaMapStation,
   XemaMatch,
   XemaObservation,
   XemaStation,
+  XemaStationHistory,
 } from '../domain/models';
 
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -391,6 +395,232 @@ export async function fetchNearestXemaMatch(
     return { station: best, distanceKm: bestHoriz, observation: obs };
   } catch {
     return null;
+  }
+}
+
+// --- Bulk XEMA Live Map Overlay (all 188 stations in 1 Socrata call) & 24h Station History ---
+const XEMA_BULK_VARS =
+  "'30','31','32','33','34','35','36','38','40','42','46','47','48','49','50','51','53','54','56','57','72'";
+const XEMA_HISTORY_VARS = "'30','32','33','35','46','48','50','53','56'";
+const XEMA_MAP_CACHE_TTL_MS = 5 * 60 * 1000;
+const XEMA_HISTORY_CACHE_TTL_MS = 10 * 60 * 1000;
+
+let memXemaMapStations: { ts: number; data: XemaMapStation[] } | null = null;
+const memXemaHistory = new Map<string, { ts: number; data: XemaStationHistory }>();
+
+function resolveWindMast(vars: Record<string, number>): {
+  speedMs: number | null;
+  dirDeg: number | null;
+  gustMs: number | null;
+  mastMeters: number | null;
+} {
+  if (vars['30'] !== undefined || vars['50'] !== undefined) {
+    return {
+      speedMs: vars['30'] ?? null,
+      dirDeg: vars['31'] ?? vars['51'] ?? null,
+      gustMs: vars['50'] ?? null,
+      mastMeters: 10,
+    };
+  }
+  if (vars['48'] !== undefined || vars['53'] !== undefined) {
+    return {
+      speedMs: vars['48'] ?? null,
+      dirDeg: vars['49'] ?? vars['54'] ?? null,
+      gustMs: vars['53'] ?? null,
+      mastMeters: 6,
+    };
+  }
+  if (vars['46'] !== undefined || vars['56'] !== undefined) {
+    return {
+      speedMs: vars['46'] ?? null,
+      dirDeg: vars['47'] ?? vars['57'] ?? null,
+      gustMs: vars['56'] ?? null,
+      mastMeters: 2,
+    };
+  }
+  return { speedMs: null, dirDeg: null, gustMs: null, mastMeters: null };
+}
+
+export function computeSeaLevelPressureQnh(
+  qfeHpa: number,
+  altitudeMeters: number,
+  tempC: number | null,
+): number {
+  if (altitudeMeters <= 0 || !Number.isFinite(qfeHpa)) return Math.round(qfeHpa * 10) / 10;
+  const t = Math.max(-45, Math.min(50, tempC ?? 15));
+  const factor = 1 - (0.0065 * altitudeMeters) / (t + 0.0065 * altitudeMeters + 273.15);
+  if (factor <= 0.1) return Math.round(qfeHpa * 10) / 10;
+  return Math.round(qfeHpa * Math.pow(factor, -5.257) * 10) / 10;
+}
+
+export async function fetchAllXemaMapStations(forceRefresh = false): Promise<XemaMapStation[]> {
+  if (!forceRefresh && memXemaMapStations && Date.now() - memXemaMapStations.ts < XEMA_MAP_CACHE_TTL_MS) {
+    return memXemaMapStations.data;
+  }
+
+  const stations = await getActiveXemaStations();
+  if (stations.length === 0) return memXemaMapStations?.data ?? [];
+  const stationByCode = new Map(stations.map((s) => [s.code, s]));
+
+  const queryBulk = async (hoursBack: number): Promise<any[]> => {
+    const since = new Date(Date.now() - hoursBack * 3600 * 1000).toISOString().slice(0, 23);
+    const where = `codi_variable in(${XEMA_BULK_VARS}) AND data_lectura >= '${since}'`;
+    const url = `${XEMA_READINGS_URL}?$select=${encodeURIComponent(
+      'codi_estacio,codi_variable,data_lectura,valor_lectura,codi_estat',
+    )}&$where=${encodeURIComponent(where)}&$order=${encodeURIComponent('data_lectura DESC')}&$limit=8000`;
+    const rows = await fetchJson<any[]>(url, 15000);
+    return Array.isArray(rows) ? rows : [];
+  };
+
+  try {
+    let rows = await queryBulk(2);
+    if (rows.length === 0) rows = await queryBulk(4);
+
+    const grouped = new Map<string, Array<{ epoch: number; variable: string; value: number }>>();
+    for (const r of rows) {
+      const code = r.codi_estacio?.trim();
+      if (!code || !stationByCode.has(code)) continue;
+      const status = r.codi_estat?.trim();
+      if (status && status !== 'V' && status !== 'T') continue;
+      const rawTs = r.data_lectura?.trim();
+      if (!rawTs) continue;
+      const ms = Date.parse(rawTs.endsWith('Z') ? rawTs : `${rawTs}Z`);
+      if (Number.isNaN(ms)) continue;
+      const val = parseFloat(r.valor_lectura);
+      if (!Number.isFinite(val)) continue;
+      let list = grouped.get(code);
+      if (!list) {
+        list = [];
+        grouped.set(code, list);
+      }
+      list.push({ epoch: Math.floor(ms / 1000), variable: String(r.codi_variable).trim(), value: val });
+    }
+
+    const merged: XemaMapStation[] = [];
+    for (const [code, list] of grouped.entries()) {
+      const station = stationByCode.get(code)!;
+      const latestEpoch = Math.max(...list.map((p) => p.epoch));
+      const vars: Record<string, number> = {};
+      for (const p of list) {
+        if (p.epoch === latestEpoch && vars[p.variable] === undefined) {
+          vars[p.variable] = p.value;
+        }
+      }
+      const temp = vars['32'] ?? null;
+      const qfe = vars['34'] ?? null;
+      const wind = resolveWindMast(vars);
+      const obs: XemaMapObservation = {
+        observationEpochSeconds: latestEpoch,
+        temperatureC: temp,
+        tempMax30mC: vars['40'] ?? null,
+        tempMin30mC: vars['42'] ?? null,
+        humidityPercent: vars['33'] !== undefined ? Math.max(0, Math.min(100, Math.round(vars['33']))) : null,
+        precipitationMm: vars['35'] !== undefined ? Math.max(0, vars['35']) : null,
+        precipMax1MinMm: vars['72'] !== undefined ? Math.max(0, vars['72']) : null,
+        windSpeedKmh: wind.speedMs !== null ? Math.max(0, wind.speedMs) * 3.6 : null,
+        windGustsKmh: wind.gustMs !== null ? Math.max(0, wind.gustMs) * 3.6 : null,
+        windDirectionDeg: wind.dirDeg !== null ? ((Math.round(wind.dirDeg) % 360) + 360) % 360 : null,
+        windMastMeters: wind.mastMeters,
+        stationPressureQfeHpa: qfe,
+        seaLevelPressureQnhHpa: qfe !== null ? computeSeaLevelPressureQnh(qfe, station.altitudeMeters, temp) : null,
+        solarIrradianceWm2: vars['36'] !== undefined ? Math.max(0, vars['36']) : null,
+        snowDepthCm: vars['38'] !== undefined ? Math.max(0, vars['38']) : null,
+      };
+      if (
+        obs.temperatureC !== null ||
+        obs.humidityPercent !== null ||
+        obs.precipitationMm !== null ||
+        obs.windSpeedKmh !== null ||
+        obs.snowDepthCm !== null
+      ) {
+        merged.push({ station, observation: obs });
+      }
+    }
+
+    if (merged.length > 0) {
+      memXemaMapStations = { ts: Date.now(), data: merged };
+    }
+    return merged.length > 0 ? merged : memXemaMapStations?.data ?? [];
+  } catch {
+    return memXemaMapStations?.data ?? [];
+  }
+}
+
+export async function fetchXemaStationHistory24h(stationCode: string): Promise<XemaStationHistory | null> {
+  const sanitized = stationCode.replace(/[^a-zA-Z0-9]/g, '');
+  if (!sanitized) return null;
+  const cached = memXemaHistory.get(sanitized);
+  if (cached && Date.now() - cached.ts < XEMA_HISTORY_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  try {
+    const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 23);
+    const where = `codi_estacio='${sanitized}' AND codi_variable in(${XEMA_HISTORY_VARS}) AND data_lectura >= '${since}'`;
+    const url = `${XEMA_READINGS_URL}?$select=${encodeURIComponent(
+      'codi_variable,data_lectura,valor_lectura,codi_estat',
+    )}&$where=${encodeURIComponent(where)}&$order=${encodeURIComponent('data_lectura ASC')}&$limit=600`;
+    const rows = await fetchJson<any[]>(url, 12000);
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+
+    const byEpoch = new Map<number, Record<string, number>>();
+    for (const r of rows) {
+      const status = r.codi_estat?.trim();
+      if (status && status !== 'V' && status !== 'T') continue;
+      const rawTs = r.data_lectura?.trim();
+      if (!rawTs) continue;
+      const ms = Date.parse(rawTs.endsWith('Z') ? rawTs : `${rawTs}Z`);
+      if (Number.isNaN(ms)) continue;
+      const val = parseFloat(r.valor_lectura);
+      if (!Number.isFinite(val)) continue;
+      const epoch = Math.floor(ms / 1000);
+      let map = byEpoch.get(epoch);
+      if (!map) {
+        map = {};
+        byEpoch.set(epoch, map);
+      }
+      const key = String(r.codi_variable).trim();
+      if (map[key] === undefined) map[key] = val;
+    }
+
+    const epochs = [...byEpoch.keys()].sort((a, b) => a - b);
+    const points: XemaHistoryPoint[] = [];
+    let tempMinC: number | null = null;
+    let tempMaxC: number | null = null;
+    let totalPrecipMm = 0;
+    let maxGustKmh: number | null = null;
+
+    for (const epoch of epochs) {
+      const vars = byEpoch.get(epoch)!;
+      const temp = vars['32'] ?? null;
+      const hum = vars['33'] !== undefined ? Math.max(0, Math.min(100, Math.round(vars['33']))) : null;
+      const precip = vars['35'] !== undefined ? Math.max(0, vars['35']) : null;
+      const wind = resolveWindMast(vars);
+      const speedKmh = wind.speedMs !== null ? Math.max(0, wind.speedMs) * 3.6 : null;
+      const gustKmh = wind.gustMs !== null ? Math.max(0, wind.gustMs) * 3.6 : null;
+
+      if (temp !== null) {
+        if (tempMinC === null || temp < tempMinC) tempMinC = temp;
+        if (tempMaxC === null || temp > tempMaxC) tempMaxC = temp;
+      }
+      if (precip !== null) totalPrecipMm += precip;
+      if (gustKmh !== null && (maxGustKmh === null || gustKmh > maxGustKmh)) maxGustKmh = gustKmh;
+
+      points.push({ epochSeconds: epoch, temperatureC: temp, humidityPercent: hum, precipitationMm: precip, windSpeedKmh: speedKmh, windGustsKmh: gustKmh });
+    }
+
+    const history: XemaStationHistory = {
+      stationCode: sanitized,
+      points,
+      tempMinC,
+      tempMaxC,
+      totalPrecipMm: Math.round(totalPrecipMm * 10) / 10,
+      maxGustKmh,
+    };
+    memXemaHistory.set(sanitized, { ts: Date.now(), data: history });
+    return history;
+  } catch {
+    return cached?.data ?? null;
   }
 }
 

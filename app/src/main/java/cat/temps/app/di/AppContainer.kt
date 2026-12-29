@@ -17,6 +17,7 @@ import cat.temps.app.data.repository.MapGridRepositoryImpl
 import cat.temps.app.data.repository.RadarRepositoryImpl
 import cat.temps.app.data.repository.SettingsRepositoryImpl
 import cat.temps.app.data.repository.WeatherRepositoryImpl
+import cat.temps.app.data.repository.XemaMapRepository
 import cat.temps.app.data.update.AppUpdateManager
 import cat.temps.app.domain.repository.LocationProvider
 import cat.temps.app.domain.repository.MapGridRepository
@@ -75,6 +76,13 @@ class AppContainer(
 
     val mapGridRepository: MapGridRepository by lazy {
         MapGridRepositoryImpl(mapGridApi = mapGridApi)
+    }
+
+    val xemaMapRepository: XemaMapRepository by lazy {
+        XemaMapRepository(
+            xemaApi = xemaApi,
+            xemaStationDao = database.xemaStationDao(),
+        )
     }
 
     val locationProvider: LocationProvider by lazy {

@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   Thermometer,
   Wind,
@@ -23,15 +24,26 @@ import type {
   SpatialGridData,
   WeatherMapLayer,
   WindUnit,
+  XemaMapDisplayMode,
+  XemaMapStation,
+  XemaStationHistory,
 } from '../domain/models';
-import { fetchPinPreview, fetchSpatialGrid, reverseGeocode } from '../data/api';
+import {
+  fetchAllXemaMapStations,
+  fetchPinPreview,
+  fetchSpatialGrid,
+  fetchXemaStationHistory24h,
+  reverseGeocode,
+} from '../data/api';
 import {
   formatDecimal1,
   formatTimeInZone,
+  formatWindSpeedValue,
   formatWindWithUnit,
   tempToThermalColor,
   weatherIconUrl,
 } from '../domain/formatting';
+import { XemaMapStationCard } from './XemaMapStationCard';
 
 type BasemapStyle = 'DARK_SATELLITE' | 'DARK_GRAY' | 'TOPO';
 
@@ -197,6 +209,167 @@ function gridValueToRgba(layer: WeatherMapLayer, v: number): [number, number, nu
   return [0, 0, 0, 0];
 }
 
+function xemaAccentHex(entry: XemaMapStation, mode: XemaMapDisplayMode): string {
+  const obs = entry.observation;
+  if (mode === 'DOTS') {
+    if ((obs.precipitationMm ?? 0) > 0) return '#38B6FF';
+    return obs.temperatureC !== null ? tempToThermalColor(obs.temperatureC) : '#34C759';
+  }
+  if (mode === 'TEMPERATURE') {
+    return obs.temperatureC !== null ? tempToThermalColor(obs.temperatureC) : '#94A3B8';
+  }
+  if (mode === 'PRECIPITATION') {
+    const p = obs.precipitationMm ?? 0;
+    if (p <= 0) return '#64748B';
+    if (p < 1) return '#64D2FF';
+    if (p < 5) return '#2563EB';
+    if (p < 15) return '#FACC15';
+    return '#EF4444';
+  }
+  if (mode === 'WIND') {
+    const w = obs.windSpeedKmh ?? 0;
+    if (w < 15) return '#38BDF8';
+    if (w < 30) return '#34D399';
+    if (w < 50) return '#FBBF24';
+    return '#F43F5E';
+  }
+  if (mode === 'HUMIDITY') {
+    const h = obs.humidityPercent ?? 50;
+    if (h >= 90) return '#38BDF8';
+    if (h >= 70) return '#2DD4BF';
+    if (h >= 40) return '#94A3B8';
+    return '#F59E0B';
+  }
+  const s = obs.snowDepthCm ?? 0;
+  if (s <= 0) return '#64748B';
+  if (s < 20) return '#BAE6FD';
+  if (s < 60) return '#60A5FA';
+  return '#C084FC';
+}
+
+function xemaHasActiveValue(entry: XemaMapStation, mode: XemaMapDisplayMode): boolean {
+  const obs = entry.observation;
+  if (mode === 'DOTS') return obs.temperatureC !== null || (obs.precipitationMm ?? 0) > 0;
+  if (mode === 'TEMPERATURE') return obs.temperatureC !== null;
+  if (mode === 'PRECIPITATION') return (obs.precipitationMm ?? 0) > 0;
+  if (mode === 'WIND') return obs.windSpeedKmh !== null;
+  if (mode === 'HUMIDITY') return obs.humidityPercent !== null;
+  if (mode === 'SNOW') return (obs.snowDepthCm ?? 0) > 0;
+  return false;
+}
+
+function formatXemaPillText(entry: XemaMapStation, mode: XemaMapDisplayMode, windUnit: WindUnit): string | null {
+  const obs = entry.observation;
+  if (mode === 'TEMPERATURE' && obs.temperatureC !== null) {
+    return `${Math.abs(obs.temperatureC) < 10 ? formatDecimal1(obs.temperatureC) : Math.round(obs.temperatureC)}°`;
+  }
+  if (mode === 'PRECIPITATION' && obs.precipitationMm !== null) {
+    return formatDecimal1(obs.precipitationMm);
+  }
+  if (mode === 'WIND' && obs.windSpeedKmh !== null) {
+    let arrow = '';
+    if (obs.windDirectionDeg !== null) {
+      const toDeg = (((obs.windDirectionDeg + 180) % 360) + 360) % 360;
+      const glyphs = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
+      arrow = ` ${glyphs[Math.floor((toDeg + 22.5) / 45) % 8]}`;
+    }
+    return `${formatWindSpeedValue(obs.windSpeedKmh, windUnit)}${arrow}`;
+  }
+  if (mode === 'HUMIDITY' && obs.humidityPercent !== null) return `${obs.humidityPercent}%`;
+  if (mode === 'SNOW' && obs.snowDepthCm !== null) return `${Math.round(obs.snowDepthCm)} cm`;
+  return null;
+}
+
+function drawXemaDot(ctx: CanvasRenderingContext2D, x: number, y: number, color: string, selected: boolean, active: boolean) {
+  ctx.beginPath();
+  ctx.arc(x, y, selected ? 9.5 : active ? 5.6 : 3.8, 0, Math.PI * 2);
+  ctx.fillStyle = selected ? 'rgba(255,255,255,0.96)' : 'rgba(5,10,20,0.72)';
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(x, y, selected ? 6.4 : active ? 4.0 : 2.6, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  if (selected) {
+    ctx.beginPath();
+    ctx.arc(x, y, 12.5, 0, Math.PI * 2);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#5AC8FA';
+    ctx.stroke();
+  }
+}
+
+function drawXemaPill(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  label: string,
+  color: string,
+  selected: boolean,
+) {
+  ctx.font = `${selected ? '600 12px' : '600 10.5px'} -apple-system, BlinkMacSystemFont, sans-serif`;
+  const textW = ctx.measureText(label).width;
+  const dotR = selected ? 3.2 : 2.5;
+  const gap = 4.5;
+  const padH = selected ? 7.5 : 6;
+  const pillW = padH * 2 + dotR * 2 + gap + textW;
+  const pillH = selected ? 22 : 19;
+
+  ctx.fillStyle = selected ? 'rgba(10, 26, 48, 0.96)' : 'rgba(12, 20, 36, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(x - pillW / 2, y - pillH / 2, pillW, pillH, pillH / 2);
+  ctx.fill();
+  ctx.strokeStyle = selected ? '#5AC8FA' : 'rgba(255,255,255,0.34)';
+  ctx.lineWidth = selected ? 1.5 : 0.85;
+  ctx.stroke();
+
+  const dotCx = x - pillW / 2 + padH + dotR;
+  ctx.beginPath();
+  ctx.arc(dotCx, y, dotR, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(label, dotCx + dotR + gap, y + 0.5);
+}
+
+function hitTestXemaStation(params: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  centerLat: number;
+  centerLon: number;
+  zoom: number;
+  stations: XemaMapStation[];
+  mode: XemaMapDisplayMode;
+}): XemaMapStation | null {
+  const { x, y, width, height, centerLat, centerLon, zoom, stations, mode } = params;
+  if (mode === 'OFF' || stations.length === 0) return null;
+  const z = Math.max(3, Math.min(13, Math.round(zoom)));
+  const tileSize = 256 * Math.pow(2, zoom - z);
+  const centerTX = lonToTileX(centerLon, z);
+  const centerTY = latToTileY(centerLat, z);
+
+  let best: XemaMapStation | null = null;
+  let bestScore = 24;
+  for (const entry of stations) {
+    const px = width / 2 + (lonToTileX(entry.station.longitude, z) - centerTX) * tileSize;
+    const py = height / 2 + (latToTileY(entry.station.latitude, z) - centerTY) * tileSize;
+    const dist = Math.hypot(x - px, y - py);
+    if (dist > 24) continue;
+    const score = xemaHasActiveValue(entry, mode) ? dist * 0.85 : dist;
+    if (score < bestScore) {
+      bestScore = score;
+      best = entry;
+    }
+  }
+  return best;
+}
+
 function renderTiledMap(params: {
   ctx: CanvasRenderingContext2D;
   width: number;
@@ -210,6 +383,10 @@ function renderTiledMap(params: {
   spatialGrid?: SpatialGridData | null;
   spatialFrameIdx?: number | null;
   showTempPills?: boolean;
+  xemaStations?: XemaMapStation[];
+  xemaMode?: XemaMapDisplayMode;
+  selectedXemaCode?: string | null;
+  windUnit?: WindUnit;
   markerLat?: number;
   markerLon?: number;
   onTileLoaded: () => void;
@@ -227,6 +404,10 @@ function renderTiledMap(params: {
     spatialGrid,
     spatialFrameIdx = null,
     showTempPills = false,
+    xemaStations = [],
+    xemaMode = 'OFF',
+    selectedXemaCode = null,
+    windUnit = 'KMH',
     markerLat,
     markerLon,
     onTileLoaded,
@@ -397,6 +578,77 @@ function renderTiledMap(params: {
     ctx.restore();
   }
 
+  // Layer 4B: Live Meteocat XEMA Stations Overlay (with zoom-aware decluttering)
+  if (xemaMode !== 'OFF' && xemaStations.length > 0) {
+    const ordered = [...xemaStations].sort((a, b) => {
+      if (a.station.code === selectedXemaCode) return -1;
+      if (b.station.code === selectedXemaCode) return 1;
+      if (xemaMode === 'PRECIPITATION') return (b.observation.precipitationMm ?? -1) - (a.observation.precipitationMm ?? -1);
+      if (xemaMode === 'SNOW') return (b.observation.snowDepthCm ?? -1) - (a.observation.snowDepthCm ?? -1);
+      if (xemaMode === 'WIND') return (b.observation.windSpeedKmh ?? -1) - (a.observation.windSpeedKmh ?? -1);
+      if (xemaMode === 'HUMIDITY') return (b.observation.humidityPercent ?? -1) - (a.observation.humidityPercent ?? -1);
+      return 0;
+    });
+
+    const placed: Array<[number, number]> = [];
+    const minorDots: Array<[number, number, string]> = [];
+    let selectedEntry: { entry: XemaMapStation; px: number; py: number } | null = null;
+
+    ctx.save();
+    for (const entry of ordered) {
+      const px = width / 2 + (lonToTileX(entry.station.longitude, z) - centerTX) * tileSize;
+      const py = height / 2 + (latToTileY(entry.station.latitude, z) - centerTY) * tileSize;
+      if (px < -30 || px > width + 30 || py < -30 || py > height + 30) continue;
+
+      if (entry.station.code === selectedXemaCode) {
+        selectedEntry = { entry, px, py };
+        continue;
+      }
+
+      const color = xemaAccentHex(entry, xemaMode);
+      if (xemaMode === 'DOTS') {
+        drawXemaDot(ctx, px, py, color, false, xemaHasActiveValue(entry, xemaMode));
+        continue;
+      }
+
+      const label = formatXemaPillText(entry, xemaMode, windUnit);
+      const inactiveZero =
+        (xemaMode === 'PRECIPITATION' && (entry.observation.precipitationMm ?? 0) <= 0) ||
+        (xemaMode === 'SNOW' && (entry.observation.snowDepthCm ?? 0) <= 0);
+      if (!label || inactiveZero) {
+        minorDots.push([px, py, color]);
+        continue;
+      }
+
+      const overlaps = placed.some(([ox, oy]) => Math.abs(px - ox) < 54 && Math.abs(py - oy) < 28);
+      if (overlaps) {
+        minorDots.push([px, py, color]);
+        continue;
+      }
+      placed.push([px, py]);
+      drawXemaPill(ctx, px, py, label, color, false);
+    }
+
+    for (const [dx, dy, color] of minorDots) {
+      drawXemaDot(ctx, dx, dy, color, false, false);
+    }
+
+    if (selectedEntry) {
+      const color = xemaAccentHex(selectedEntry.entry, xemaMode);
+      drawXemaDot(ctx, selectedEntry.px, selectedEntry.py, color, true, true);
+      const label =
+        xemaMode === 'DOTS'
+          ? selectedEntry.entry.observation.temperatureC !== null
+            ? `${formatDecimal1(selectedEntry.entry.observation.temperatureC)}°`
+            : null
+          : formatXemaPillText(selectedEntry.entry, xemaMode, windUnit);
+      if (label) {
+        drawXemaPill(ctx, selectedEntry.px, selectedEntry.py - 21, label, color, true);
+      }
+    }
+    ctx.restore();
+  }
+
   // Layer 5: Pulsing City Pin Marker
   if (markerLat !== undefined && markerLon !== undefined) {
     const mx = width / 2 + (lonToTileX(markerLon, z) - centerTX) * tileSize;
@@ -495,17 +747,64 @@ export const InteractiveRadarModal: React.FC<{
   const [loadingGrid, setLoadingGrid] = useState(false);
   const [tick, setTick] = useState(0);
 
+  // Live Meteocat XEMA map overlay state
+  const [xemaMode, setXemaMode] = useState<XemaMapDisplayMode>('OFF');
+  const [xemaStations, setXemaStations] = useState<XemaMapStation[]>([]);
+  const [isXemaLoading, setIsXemaLoading] = useState(false);
+  const [selectedXema, setSelectedXema] = useState<XemaMapStation | null>(null);
+  const [selectedHistory, setSelectedHistory] = useState<XemaStationHistory | null>(null);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafTileRef = useRef<number | null>(null);
   const rafMoveRef = useRef<number | null>(null);
   const pendingCenterRef = useRef<{ lat: number; lon: number } | null>(null);
-  const dragRef = useRef<{ active: boolean; x: number; y: number; lat: number; lon: number }>({
+  const dragRef = useRef<{ active: boolean; moved: boolean; x: number; y: number; lat: number; lon: number }>({
     active: false,
+    moved: false,
     x: 0,
     y: 0,
     lat: latitude,
     lon: longitude,
   });
+
+  const loadXemaStations = useCallback(async (force = false) => {
+    setIsXemaLoading(true);
+    try {
+      const list = await fetchAllXemaMapStations(force);
+      setXemaStations(list);
+    } finally {
+      setIsXemaLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (xemaMode !== 'OFF' && xemaStations.length === 0) {
+      loadXemaStations(false);
+    }
+  }, [xemaMode, xemaStations.length, loadXemaStations]);
+
+  useEffect(() => {
+    if (!selectedXema) {
+      setSelectedHistory(null);
+      setIsHistoryLoading(false);
+      return;
+    }
+    const code = selectedXema.station.code;
+    let cancelled = false;
+    setIsHistoryLoading(true);
+    setSelectedHistory(null);
+    fetchXemaStationHistory24h(code)
+      .then((hist) => {
+        if (!cancelled) setSelectedHistory(hist);
+      })
+      .finally(() => {
+        if (!cancelled) setIsHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedXema]);
 
   const scheduleTileRedraw = useCallback(() => {
     if (rafTileRef.current !== null) return;
@@ -620,11 +919,14 @@ export const InteractiveRadarModal: React.FC<{
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (selectedXema) setSelectedXema(null);
+        else onClose();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, selectedXema]);
 
   const safeStepIdx = timelineSteps.length > 0 ? Math.max(0, Math.min(timelineSteps.length - 1, stepIdx)) : 0;
   const activeStep = timelineSteps[safeStepIdx] ?? null;
@@ -669,24 +971,29 @@ export const InteractiveRadarModal: React.FC<{
       radarPath: activeStep?.kind === 'radar' ? activeStep.frame.path : null,
       spatialGrid: activeStep?.kind === 'grid' ? activeGrid : null,
       spatialFrameIdx: activeStep?.kind === 'grid' ? activeStep.sliceIndex : null,
-      showTempPills: layer === 'TEMPERATURE',
+      showTempPills: layer === 'TEMPERATURE' && xemaMode !== 'TEMPERATURE',
+      xemaStations,
+      xemaMode,
+      selectedXemaCode: selectedXema?.station.code ?? null,
+      windUnit,
       markerLat: latitude,
       markerLon: longitude,
       onTileLoaded: scheduleTileRedraw,
     });
     ctx.restore();
-  }, [center, zoom, basemap, layer, activeStep, radarTimeline, activeGrid, latitude, longitude, tick, scheduleTileRedraw]);
+  }, [center, zoom, basemap, layer, activeStep, radarTimeline, activeGrid, latitude, longitude, tick, scheduleTileRedraw, xemaStations, xemaMode, selectedXema, windUnit]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     setLayerMenuOpen(false);
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { active: true, x: e.clientX, y: e.clientY, lat: center.lat, lon: center.lon };
+    dragRef.current = { active: true, moved: false, x: e.clientX, y: e.clientY, lat: center.lat, lon: center.lon };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.x;
     const dy = e.clientY - dragRef.current.y;
+    if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
     const zInt = Math.round(zoom);
     const tileSize = 256 * Math.pow(2, zoom - zInt);
     const startTX = lonToTileX(dragRef.current.lon, zInt);
@@ -705,8 +1012,24 @@ export const InteractiveRadarModal: React.FC<{
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const wasMoved = dragRef.current.moved;
     dragRef.current.active = false;
+    if (!wasMoved && xemaMode !== 'OFF' && canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const hit = hitTestXemaStation({
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+        width: rect.width,
+        height: rect.height,
+        centerLat: center.lat,
+        centerLon: center.lon,
+        zoom,
+        stations: xemaStations,
+        mode: xemaMode,
+      });
+      setSelectedXema(hit);
+    }
   };
 
   const layerTitle =
@@ -803,6 +1126,36 @@ export const InteractiveRadarModal: React.FC<{
             </div>
 
             <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto', position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setLayerMenuOpen(false);
+                  if (xemaMode !== 'OFF') {
+                    setXemaMode('OFF');
+                    setSelectedXema(null);
+                  } else {
+                    setXemaMode(
+                      layer === 'TEMPERATURE' ? 'TEMPERATURE' : layer === 'WIND' ? 'WIND' : 'DOTS',
+                    );
+                  }
+                }}
+                title="Estacions Meteocat XEMA"
+                style={{
+                  ...floatingBtnStyle,
+                  width: 'auto',
+                  padding: '0 11px',
+                  borderRadius: 999,
+                  gap: 5,
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  background: xemaMode !== 'OFF' ? 'rgba(52, 199, 89, 0.28)' : floatingBtnStyle.background,
+                  border: xemaMode !== 'OFF' ? '1px solid #5AE880' : floatingBtnStyle.border,
+                }}
+              >
+                <Radio size={14} color={xemaMode !== 'OFF' ? '#5AE880' : '#FFFFFF'} />
+                <span>XEMA</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -930,8 +1283,101 @@ export const InteractiveRadarModal: React.FC<{
             </div>
           </div>
 
+          {/* XEMA Display Mode Chip Bar */}
+          {xemaMode !== 'OFF' && !layerMenuOpen && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 72,
+                left: 14,
+                right: 14,
+                display: 'flex',
+                pointerEvents: 'none',
+              }}
+            >
+              <div
+                style={{
+                  pointerEvents: 'auto',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '4px 6px',
+                  borderRadius: 999,
+                  background: 'rgba(13, 23, 41, 0.88)',
+                  backdropFilter: 'blur(16px)',
+                  border: '0.5px solid rgba(255,255,255,0.18)',
+                  overflowX: 'auto',
+                  maxWidth: '100%',
+                }}
+              >
+                {(
+                  [
+                    ['DOTS', 'Punts'],
+                    ['TEMPERATURE', 'Temp.'],
+                    ['PRECIPITATION', 'Pluja'],
+                    ['WIND', 'Vent'],
+                    ['HUMIDITY', 'Humitat'],
+                    ['SNOW', 'Neu'],
+                  ] as Array<[XemaMapDisplayMode, string]>
+                ).map(([mode, lbl]) => {
+                  const active = xemaMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setXemaMode(mode)}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: 999,
+                        border: active ? '1px solid #5AE880' : '1px solid transparent',
+                        background: active ? 'rgba(52,199,89,0.28)' : 'transparent',
+                        color: active ? '#FFFFFF' : 'rgba(255,255,255,0.72)',
+                        fontSize: 11.5,
+                        fontWeight: active ? 600 : 500,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  );
+                })}
+                <div style={{ width: 1, height: 15, background: 'rgba(255,255,255,0.14)', margin: '0 2px', flexShrink: 0 }} />
+                <button
+                  type="button"
+                  onClick={() => loadXemaStations(true)}
+                  disabled={isXemaLoading}
+                  title="Actualitza estacions XEMA"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '4px 7px',
+                    borderRadius: 999,
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#5AE880',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    cursor: isXemaLoading ? 'default' : 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  {isXemaLoading ? (
+                    <div className="spinner" style={{ width: 12, height: 12, borderWidth: 2 }} />
+                  ) : (
+                    <>
+                      <span className="tnum">{xemaStations.length}</span>
+                      <RefreshCw size={12} color="rgba(255,255,255,0.78)" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Non-blocking grid loading chip */}
-          {loadingGrid && (
+          {loadingGrid && xemaMode === 'OFF' && (
             <div
               style={{
                 position: 'absolute',
@@ -962,6 +1408,17 @@ export const InteractiveRadarModal: React.FC<{
             </button>
           </div>
 
+          {/* Selected XEMA Station Complete Telemetry + 24h Sparkline */}
+          {selectedXema && (
+            <XemaMapStationCard
+              entry={selectedXema}
+              history={selectedHistory}
+              isLoadingHistory={isHistoryLoading}
+              windUnit={windUnit}
+              onClose={() => setSelectedXema(null)}
+            />
+          )}
+
           <div
             style={{
               position: 'absolute',
@@ -974,7 +1431,7 @@ export const InteractiveRadarModal: React.FC<{
               borderRadius: 6,
             }}
           >
-            Esri · RainViewer · Open-Meteo
+            Esri · RainViewer · Open-Meteo{xemaMode !== 'OFF' ? ' · Meteocat XEMA' : ''}
           </div>
         </div>
 

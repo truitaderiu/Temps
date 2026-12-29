@@ -44,6 +44,57 @@ data class XemaMatch(
     val observation: XemaObservation,
 )
 
+enum class XemaMapDisplayMode {
+    OFF,
+    DOTS,
+    TEMPERATURE,
+    PRECIPITATION,
+    WIND,
+    HUMIDITY,
+    SNOW,
+}
+
+data class XemaMapObservation(
+    val observationEpochSeconds: Long,
+    val temperatureC: Double?,
+    val tempMax30mC: Double?,
+    val tempMin30mC: Double?,
+    val humidityPercent: Int?,
+    val precipitationMm: Double?,
+    val precipMax1MinMm: Double?,
+    val windSpeedKmh: Double?,
+    val windGustsKmh: Double?,
+    val windDirectionDeg: Int?,
+    val windMastMeters: Int?,
+    val stationPressureQfeHpa: Double?,
+    val seaLevelPressureQnhHpa: Double?,
+    val solarIrradianceWm2: Double?,
+    val snowDepthCm: Double?,
+)
+
+data class XemaMapStation(
+    val station: XemaStation,
+    val observation: XemaMapObservation,
+)
+
+data class XemaHistoryPoint(
+    val epochSeconds: Long,
+    val temperatureC: Double?,
+    val humidityPercent: Int?,
+    val precipitationMm: Double?,
+    val windSpeedKmh: Double?,
+    val windGustsKmh: Double?,
+)
+
+data class XemaStationHistory(
+    val stationCode: String,
+    val points: List<XemaHistoryPoint>,
+    val tempMinC: Double?,
+    val tempMaxC: Double?,
+    val totalPrecipMm: Double,
+    val maxGustKmh: Double?,
+)
+
 class MeteocatXemaApi(
     private val httpClient: HttpClient,
 ) {
@@ -92,6 +143,43 @@ class MeteocatXemaApi(
         }.body()
     }
 
+    suspend fun fetchAllLatestObservations(
+        nowUtc: Instant = Instant.now(),
+    ): List<XemaReadingDto> {
+        val primary = queryAllStationsReadings(nowUtc.minusSeconds(2L * 3600L))
+        if (primary.isNotEmpty()) return primary
+        return queryAllStationsReadings(nowUtc.minusSeconds(4L * 3600L))
+    }
+
+    private suspend fun queryAllStationsReadings(sinceUtc: Instant): List<XemaReadingDto> {
+        val sinceFormatted = SOCRATA_UTC_FORMATTER.format(sinceUtc)
+        val whereClause = "codi_variable in($BULK_VARIABLE_CODES_IN_CLAUSE) AND data_lectura >= '$sinceFormatted'"
+        return httpClient.get(READINGS_URL) {
+            parameter("\$select", "codi_estacio,codi_variable,data_lectura,valor_lectura,codi_estat")
+            parameter("\$where", whereClause)
+            parameter("\$order", "data_lectura DESC")
+            parameter("\$limit", 8000)
+        }.body()
+    }
+
+    suspend fun fetchStationHistory24h(
+        stationCode: String,
+        nowUtc: Instant = Instant.now(),
+    ): List<XemaReadingDto> {
+        val sanitizedCode = stationCode.filter { it.isLetterOrDigit() }
+        if (sanitizedCode.isEmpty()) return emptyList()
+        val sinceFormatted = SOCRATA_UTC_FORMATTER.format(nowUtc.minusSeconds(24L * 3600L))
+        val whereClause =
+            "codi_estacio='$sanitizedCode' AND codi_variable in($HISTORY_VARIABLE_CODES_IN_CLAUSE) " +
+                "AND data_lectura >= '$sinceFormatted'"
+        return httpClient.get(READINGS_URL) {
+            parameter("\$select", "codi_variable,data_lectura,valor_lectura,codi_estat")
+            parameter("\$where", whereClause)
+            parameter("\$order", "data_lectura ASC")
+            parameter("\$limit", 600)
+        }.body()
+    }
+
     companion object {
         const val STATIONS_URL = "https://analisi.transparenciacatalunya.cat/resource/yqwd-vj5e.json"
         const val READINGS_URL = "https://analisi.transparenciacatalunya.cat/resource/nzvn-apee.json"
@@ -109,6 +197,10 @@ class MeteocatXemaApi(
 
         private const val VARIABLE_CODES_IN_CLAUSE =
             "'30','31','32','33','34','35','46','47','48','49','50','51','53','56'"
+        private const val BULK_VARIABLE_CODES_IN_CLAUSE =
+            "'30','31','32','33','34','35','36','38','40','42','46','47','48','49','50','51','53','54','56','57','72'"
+        private const val HISTORY_VARIABLE_CODES_IN_CLAUSE =
+            "'30','32','33','35','46','48','50','53','56'"
 
         private val SOCRATA_UTC_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS").withZone(ZoneOffset.UTC)
@@ -123,9 +215,14 @@ object XemaParser {
 
     // Verified Meteocat XEMA semi-hourly (DAT) variable codes from dataset 4fb2-n3yi
     private const val VAR_TEMP = "32"
+    private const val VAR_TEMP_MAX_30M = "40"
+    private const val VAR_TEMP_MIN_30M = "42"
     private const val VAR_HUMIDITY = "33"
     private const val VAR_PRESSURE_QFE = "34"
     private const val VAR_PRECIP = "35"
+    private const val VAR_PRECIP_MAX_1MIN = "72"
+    private const val VAR_SOLAR_IRRADIANCE = "36"
+    private const val VAR_SNOW_DEPTH = "38"
 
     // Wind mast priority: 10m -> 6m -> 2m (values in m/s -> multiply by 3.6 for km/h)
     private const val VAR_WIND_SPEED_10M = "30"
@@ -136,10 +233,12 @@ object XemaParser {
     private const val VAR_WIND_SPEED_6M = "48"
     private const val VAR_WIND_DIR_6M = "49"
     private const val VAR_WIND_GUST_6M = "53"
+    private const val VAR_WIND_GUST_DIR_6M = "54"
 
     private const val VAR_WIND_SPEED_2M = "46"
     private const val VAR_WIND_DIR_2M = "47"
     private const val VAR_WIND_GUST_2M = "56"
+    private const val VAR_WIND_GUST_DIR_2M = "57"
 
     fun parseActiveStations(dtos: List<XemaStationDto>): List<XemaStation> {
         val candidates = dtos.mapNotNull { dto ->
@@ -429,6 +528,172 @@ object XemaParser {
             stationPressureQfeHpa = qfePressure,
         )
     }
+
+    fun computeSeaLevelPressureQnh(
+        qfeHpa: Double,
+        altitudeMeters: Int,
+        temperatureC: Double?,
+    ): Double {
+        if (altitudeMeters <= 0 || !qfeHpa.isFinite()) return (qfeHpa * 10.0).roundToInt() / 10.0
+        val tempC = (temperatureC ?: 15.0).coerceIn(-45.0, 50.0)
+        val alt = altitudeMeters.toDouble()
+        val factor = 1.0 - (0.0065 * alt) / (tempC + 0.0065 * alt + 273.15)
+        if (factor <= 0.1) return (qfeHpa * 10.0).roundToInt() / 10.0
+        val qnh = qfeHpa * factor.pow(-5.257)
+        return (qnh * 10.0).roundToInt() / 10.0
+    }
+
+    fun parseAllLatestObservations(
+        readings: List<XemaReadingDto>,
+        stations: List<XemaStation>,
+    ): List<XemaMapStation> {
+        if (readings.isEmpty() || stations.isEmpty()) return emptyList()
+        val stationByCode = stations.associateBy { it.code }
+        val grouped = HashMap<String, MutableList<ParsedRow>>()
+
+        for (row in readings) {
+            val code = row.codiEstacio?.trim()?.takeIf { it.isNotEmpty() && it in stationByCode } ?: continue
+            val status = row.codiEstat?.trim()?.takeIf { it.isNotEmpty() }
+            if (status != null && status !in VALID_STATUS_CODES) continue
+            val epoch = parseUtcTimestampEpochSeconds(row.dataLectura) ?: continue
+            val variable = row.codiVariable?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val value = row.valorLectura?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: continue
+            grouped.getOrPut(code) { mutableListOf() }.add(ParsedRow(epoch, variable, value))
+        }
+
+        val result = ArrayList<XemaMapStation>(grouped.size)
+        for ((code, rows) in grouped) {
+            val station = stationByCode[code] ?: continue
+            val latestEpoch = rows.maxOf { it.epochSeconds }
+            val latestByVar = HashMap<String, Double>(16)
+            for (r in rows) {
+                if (r.epochSeconds == latestEpoch && !latestByVar.containsKey(r.variable)) {
+                    latestByVar[r.variable] = r.value
+                }
+            }
+
+            val temp = latestByVar[VAR_TEMP]
+            val qfe = latestByVar[VAR_PRESSURE_QFE]
+            val qnh = qfe?.let { computeSeaLevelPressureQnh(it, station.altitudeMeters, temp) }
+            val wind = resolveWindMastWithHeight(latestByVar)
+
+            val obs = XemaMapObservation(
+                observationEpochSeconds = latestEpoch,
+                temperatureC = temp,
+                tempMax30mC = latestByVar[VAR_TEMP_MAX_30M],
+                tempMin30mC = latestByVar[VAR_TEMP_MIN_30M],
+                humidityPercent = latestByVar[VAR_HUMIDITY]?.roundToInt()?.coerceIn(0, 100),
+                precipitationMm = latestByVar[VAR_PRECIP]?.coerceAtLeast(0.0),
+                precipMax1MinMm = latestByVar[VAR_PRECIP_MAX_1MIN]?.coerceAtLeast(0.0),
+                windSpeedKmh = wind.speedMs?.coerceAtLeast(0.0)?.times(MS_TO_KMH),
+                windGustsKmh = wind.gustMs?.coerceAtLeast(0.0)?.times(MS_TO_KMH),
+                windDirectionDeg = wind.dirDeg?.roundToInt()?.let { ((it % 360) + 360) % 360 },
+                windMastMeters = wind.mastMeters,
+                stationPressureQfeHpa = qfe,
+                seaLevelPressureQnhHpa = qnh,
+                solarIrradianceWm2 = latestByVar[VAR_SOLAR_IRRADIANCE]?.coerceAtLeast(0.0),
+                snowDepthCm = latestByVar[VAR_SNOW_DEPTH]?.coerceAtLeast(0.0),
+            )
+            if (obs.temperatureC != null || obs.humidityPercent != null || obs.precipitationMm != null ||
+                obs.windSpeedKmh != null || obs.windGustsKmh != null || obs.snowDepthCm != null
+            ) {
+                result.add(XemaMapStation(station = station, observation = obs))
+            }
+        }
+        return result.sortedBy { it.station.name.lowercase() }
+    }
+
+    fun parseStationHistory24h(
+        stationCode: String,
+        readings: List<XemaReadingDto>,
+    ): XemaStationHistory {
+        val byEpoch = sortedMapOf<Long, MutableMap<String, Double>>()
+        for (row in readings) {
+            val status = row.codiEstat?.trim()?.takeIf { it.isNotEmpty() }
+            if (status != null && status !in VALID_STATUS_CODES) continue
+            val epoch = parseUtcTimestampEpochSeconds(row.dataLectura) ?: continue
+            val variable = row.codiVariable?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            val value = row.valorLectura?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: continue
+            byEpoch.getOrPut(epoch) { HashMap() }.putIfAbsent(variable, value)
+        }
+
+        val points = ArrayList<XemaHistoryPoint>(byEpoch.size)
+        var tempMin: Double? = null
+        var tempMax: Double? = null
+        var totalPrecip = 0.0
+        var maxGust: Double? = null
+
+        for ((epoch, vars) in byEpoch) {
+            val temp = vars[VAR_TEMP]
+            val hum = vars[VAR_HUMIDITY]?.roundToInt()?.coerceIn(0, 100)
+            val precip = vars[VAR_PRECIP]?.coerceAtLeast(0.0)
+            val wind = resolveWindMastWithHeight(vars)
+            val speedKmh = wind.speedMs?.coerceAtLeast(0.0)?.times(MS_TO_KMH)
+            val gustKmh = wind.gustMs?.coerceAtLeast(0.0)?.times(MS_TO_KMH)
+
+            if (temp != null) {
+                if (tempMin == null || temp < tempMin) tempMin = temp
+                if (tempMax == null || temp > tempMax) tempMax = temp
+            }
+            if (precip != null) totalPrecip += precip
+            if (gustKmh != null && (maxGust == null || gustKmh > maxGust)) maxGust = gustKmh
+
+            points.add(
+                XemaHistoryPoint(
+                    epochSeconds = epoch,
+                    temperatureC = temp,
+                    humidityPercent = hum,
+                    precipitationMm = precip,
+                    windSpeedKmh = speedKmh,
+                    windGustsKmh = gustKmh,
+                )
+            )
+        }
+
+        return XemaStationHistory(
+            stationCode = stationCode,
+            points = points,
+            tempMinC = tempMin,
+            tempMaxC = tempMax,
+            totalPrecipMm = (totalPrecip * 10.0).roundToInt() / 10.0,
+            maxGustKmh = maxGust,
+        )
+    }
+
+    private fun resolveWindMastWithHeight(vars: Map<String, Double>): ResolvedWind {
+        if (vars.containsKey(VAR_WIND_SPEED_10M) || vars.containsKey(VAR_WIND_GUST_10M)) {
+            return ResolvedWind(
+                speedMs = vars[VAR_WIND_SPEED_10M],
+                dirDeg = vars[VAR_WIND_DIR_10M] ?: vars[VAR_WIND_GUST_DIR_10M],
+                gustMs = vars[VAR_WIND_GUST_10M],
+                mastMeters = 10,
+            )
+        }
+        if (vars.containsKey(VAR_WIND_SPEED_6M) || vars.containsKey(VAR_WIND_GUST_6M)) {
+            return ResolvedWind(
+                speedMs = vars[VAR_WIND_SPEED_6M],
+                dirDeg = vars[VAR_WIND_DIR_6M] ?: vars[VAR_WIND_GUST_DIR_6M],
+                gustMs = vars[VAR_WIND_GUST_6M],
+                mastMeters = 6,
+            )
+        }
+        if (vars.containsKey(VAR_WIND_SPEED_2M) || vars.containsKey(VAR_WIND_GUST_2M)) {
+            return ResolvedWind(
+                speedMs = vars[VAR_WIND_SPEED_2M],
+                dirDeg = vars[VAR_WIND_DIR_2M] ?: vars[VAR_WIND_GUST_DIR_2M],
+                gustMs = vars[VAR_WIND_GUST_2M],
+                mastMeters = 2,
+            )
+        }
+        return ResolvedWind(null, null, null, null)
+    }
+
+    private data class ResolvedWind(
+        val speedMs: Double?,
+        val dirDeg: Double?,
+        val gustMs: Double?,
+        val mastMeters: Int?,
+    )
 
     private fun resolveWindMast(vars: Map<String, Double>): Triple<Double?, Double?, Double?> {
         // Priority 1: 10 m mast (30 / 31 / 50)

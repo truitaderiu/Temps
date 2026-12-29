@@ -342,4 +342,81 @@ class MeteocatXemaParserTest {
         assertTrue(!changedSecond)
         assertEquals(healed, rechecked)
     }
+
+    @Test
+    fun parseAllLatestObservations_parsesAllVariablesAndComputesQnhPressure() {
+        val stations = listOf(
+            cat.temps.app.data.remote.XemaStation("D5", "Observatori Fabra", "Barcelona", 41.41864, 2.12379, 410),
+            cat.temps.app.data.remote.XemaStation("Z2", "Boí (2.537 m)", "La Vall de Boí", 42.46603, 0.88403, 2537),
+        )
+        val ts = "2026-12-29T22:00:00.000"
+        val readings = listOf(
+            // D5: 10m wind mast + QFE pressure + irradiance + Tx/Tn + PPTx1min
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "32", dataLectura = ts, valorLectura = "11.5"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "40", dataLectura = ts, valorLectura = "12.0"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "42", dataLectura = ts, valorLectura = "10.9"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "33", dataLectura = ts, valorLectura = "68"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "34", dataLectura = ts, valorLectura = "981.2"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "35", dataLectura = ts, valorLectura = "1.4"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "72", dataLectura = ts, valorLectura = "0.6"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "36", dataLectura = ts, valorLectura = "120"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "30", dataLectura = ts, valorLectura = "5.0"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "31", dataLectura = ts, valorLectura = "270"),
+            XemaReadingDto(codiEstacio = "D5", codiVariable = "50", dataLectura = ts, valorLectura = "9.0"),
+            // Z2: 2m mast + snow depth
+            XemaReadingDto(codiEstacio = "Z2", codiVariable = "32", dataLectura = ts, valorLectura = "-4.5"),
+            XemaReadingDto(codiEstacio = "Z2", codiVariable = "38", dataLectura = ts, valorLectura = "85"),
+            XemaReadingDto(codiEstacio = "Z2", codiVariable = "46", dataLectura = ts, valorLectura = "2.0"),
+            XemaReadingDto(codiEstacio = "Z2", codiVariable = "47", dataLectura = ts, valorLectura = "180"),
+            // Invalid reading must be skipped
+            XemaReadingDto(codiEstacio = "Z2", codiVariable = "32", dataLectura = "2026-12-29T22:30:00.000", valorLectura = "99", codiEstat = "I"),
+        )
+
+        val result = XemaParser.parseAllLatestObservations(readings, stations).associateBy { it.station.code }
+        assertEquals(2, result.size)
+
+        val d5 = result.getValue("D5").observation
+        assertEquals(11.5, d5.temperatureC!!, 0.001)
+        assertEquals(12.0, d5.tempMax30mC!!, 0.001)
+        assertEquals(10.9, d5.tempMin30mC!!, 0.001)
+        assertEquals(68, d5.humidityPercent)
+        assertEquals(1.4, d5.precipitationMm!!, 0.001)
+        assertEquals(0.6, d5.precipMax1MinMm!!, 0.001)
+        assertEquals(120.0, d5.solarIrradianceWm2!!, 0.001)
+        assertEquals(10, d5.windMastMeters)
+        assertEquals(18.0, d5.windSpeedKmh!!, 0.001)
+        assertEquals(32.4, d5.windGustsKmh!!, 0.001)
+        assertEquals(270, d5.windDirectionDeg)
+        // Hypsometric QNH from 981.2 hPa at 410 m should be ~1030 hPa
+        assertTrue(d5.seaLevelPressureQnhHpa!! in 1028.0..1033.0)
+
+        val z2 = result.getValue("Z2").observation
+        assertEquals(-4.5, z2.temperatureC!!, 0.001)
+        assertEquals(85.0, z2.snowDepthCm!!, 0.001)
+        assertEquals(2, z2.windMastMeters)
+        assertEquals(7.2, z2.windSpeedKmh!!, 0.001)
+    }
+
+    @Test
+    fun parseStationHistory24h_ordersChronologicallyAndComputesAggregates() {
+        val readings = listOf(
+            XemaReadingDto(codiVariable = "32", dataLectura = "2026-12-29T21:00:00.000", valorLectura = "8.0"),
+            XemaReadingDto(codiVariable = "35", dataLectura = "2026-12-29T21:00:00.000", valorLectura = "1.2"),
+            XemaReadingDto(codiVariable = "50", dataLectura = "2026-12-29T21:00:00.000", valorLectura = "6.0"),
+            XemaReadingDto(codiVariable = "32", dataLectura = "2026-12-29T20:00:00.000", valorLectura = "5.5"),
+            XemaReadingDto(codiVariable = "35", dataLectura = "2026-12-29T20:00:00.000", valorLectura = "0.8"),
+            XemaReadingDto(codiVariable = "50", dataLectura = "2026-12-29T20:00:00.000", valorLectura = "4.0"),
+            XemaReadingDto(codiVariable = "32", dataLectura = "2026-12-29T21:30:00.000", valorLectura = "6.2"),
+        )
+        val history = XemaParser.parseStationHistory24h("XR", readings)
+        assertEquals("XR", history.stationCode)
+        assertEquals(3, history.points.size)
+        assertEquals(5.5, history.points[0].temperatureC!!, 0.001)
+        assertEquals(8.0, history.points[1].temperatureC!!, 0.001)
+        assertEquals(6.2, history.points[2].temperatureC!!, 0.001)
+        assertEquals(5.5, history.tempMinC!!, 0.001)
+        assertEquals(8.0, history.tempMaxC!!, 0.001)
+        assertEquals(2.0, history.totalPrecipMm, 0.001)
+        assertEquals(21.6, history.maxGustKmh!!, 0.001)
+    }
 }

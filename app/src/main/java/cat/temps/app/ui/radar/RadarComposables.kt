@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SatelliteAlt
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -67,6 +69,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -97,6 +100,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.res.ResourcesCompat
 import cat.temps.app.R
+import cat.temps.app.data.remote.XemaMapDisplayMode
+import cat.temps.app.data.remote.XemaMapStation
+import cat.temps.app.data.remote.XemaStationHistory
+import cat.temps.app.data.repository.XemaMapRepository
 import cat.temps.app.domain.model.RadarFrame
 import cat.temps.app.domain.model.RadarTimeline
 import cat.temps.app.domain.model.SpatialGridData
@@ -292,6 +299,7 @@ fun InteractiveRadarSheet(
     longitude: Double,
     radarTimeline: RadarTimeline?,
     mapGridRepository: MapGridRepository,
+    xemaMapRepository: XemaMapRepository? = null,
     windUnit: WindUnit = WindUnit.KMH,
     initialLayer: WeatherMapLayer = WeatherMapLayer.PRECIPITATION,
     isLoading: Boolean,
@@ -301,6 +309,14 @@ fun InteractiveRadarSheet(
     var activeLayer by remember(initialLayer) { mutableStateOf(initialLayer) }
     var basemapStyle by remember { mutableStateOf(BasemapStyle.DARK_SATELLITE) }
     var isLayerMenuOpen by remember { mutableStateOf(false) }
+
+    var xemaMode by remember { mutableStateOf(XemaMapDisplayMode.OFF) }
+    var xemaStations by remember { mutableStateOf<List<XemaMapStation>>(emptyList()) }
+    var isXemaLoading by remember { mutableStateOf(false) }
+    var xemaRefreshNonce by remember { mutableIntStateOf(0) }
+    var selectedXemaStation by remember { mutableStateOf<XemaMapStation?>(null) }
+    var selectedStationHistory by remember { mutableStateOf<XemaStationHistory?>(null) }
+    var isHistoryLoading by remember { mutableStateOf(false) }
 
     var centerLat by remember(latitude, longitude) { mutableDoubleStateOf(latitude) }
     var centerLon by remember(latitude, longitude) { mutableDoubleStateOf(longitude) }
@@ -318,6 +334,47 @@ fun InteractiveRadarSheet(
     // Crisp high-DPI tile sizing (128 dp) so 256×256 satellite/topo/label tiles stay razor sharp
     val interactiveTileSizeDp = 128f
     val baseTileSizePx = with(density) { interactiveTileSizeDp.dp.toPx() }
+    val tapHitRadiusPx = with(density) { 28.dp.toPx() }
+
+    // Fetch all 188 active XEMA stations in ONE bulk request whenever overlay is enabled
+    LaunchedEffect(xemaMode, xemaRefreshNonce) {
+        val repo = xemaMapRepository ?: return@LaunchedEffect
+        if (xemaMode == XemaMapDisplayMode.OFF) return@LaunchedEffect
+        if (xemaStations.isNotEmpty() && xemaRefreshNonce == 0) return@LaunchedEffect
+        isXemaLoading = true
+        repo.getLiveMapStations(forceRefresh = xemaRefreshNonce > 0)
+            .onSuccess { list -> xemaStations = list }
+        isXemaLoading = false
+    }
+
+    // Fetch 24h history lazily when a station is selected on the map
+    LaunchedEffect(selectedXemaStation?.station?.code) {
+        val code = selectedXemaStation?.station?.code
+        val repo = xemaMapRepository
+        if (code == null || repo == null) {
+            selectedStationHistory = null
+            isHistoryLoading = false
+            return@LaunchedEffect
+        }
+        isHistoryLoading = true
+        selectedStationHistory = null
+        repo.getStationHistory24h(code)
+            .onSuccess { hist ->
+                if (selectedXemaStation?.station?.code == code) {
+                    selectedStationHistory = hist
+                }
+            }
+        if (selectedXemaStation?.station?.code == code) {
+            isHistoryLoading = false
+        }
+    }
+
+    val latestXemaMode by rememberUpdatedState(xemaMode)
+    val latestXemaStations by rememberUpdatedState(xemaStations)
+    val latestCenterLat by rememberUpdatedState(centerLat)
+    val latestCenterLon by rememberUpdatedState(centerLon)
+    val latestZoom by rememberUpdatedState(zoom)
+    val latestCanvasSize by rememberUpdatedState(canvasSize)
 
     val visibleGeoBounds = remember(centerLat, centerLon, zoom, canvasSize, baseTileSizePx) {
         if (canvasSize.width <= 0 || canvasSize.height <= 0) {
@@ -503,6 +560,10 @@ fun InteractiveRadarSheet(
                 packedGridTexture = activePackedGridTexture,
                 temperaturePills = temperaturePills,
                 cityTempOverlay = cityTempOverlay,
+                xemaStations = xemaStations,
+                xemaMode = xemaMode,
+                selectedXemaCode = selectedXemaStation?.station?.code,
+                windUnit = windUnit,
                 baseTileSizeDp = interactiveTileSizeDp,
                 paddingTiles = 0,
                 animateWindStreamlines = activeLayer == WeatherMapLayer.WIND &&
@@ -511,6 +572,33 @@ fun InteractiveRadarSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { canvasSize = it }
+                    .pointerInput(baseTileSizePx) {
+                        detectTapGestures { tap ->
+                            isLayerMenuOpen = false
+                            if (latestXemaMode == XemaMapDisplayMode.OFF || latestCanvasSize.width <= 0 || latestCanvasSize.height <= 0) {
+                                return@detectTapGestures
+                            }
+                            val vp = RadarProjection.computeVisibleTiles(
+                                centerLat = latestCenterLat,
+                                centerLon = latestCenterLon,
+                                zoom = latestZoom,
+                                widthPx = latestCanvasSize.width.toFloat(),
+                                heightPx = latestCanvasSize.height.toFloat(),
+                                baseTileSizePx = baseTileSizePx,
+                                paddingTiles = 0,
+                            )
+                            val hit = hitTestXemaStation(
+                                tapOffset = tap,
+                                stations = latestXemaStations,
+                                mode = latestXemaMode,
+                                viewport = vp,
+                                canvasWidthPx = latestCanvasSize.width.toFloat(),
+                                canvasHeightPx = latestCanvasSize.height.toFloat(),
+                                maxRadiusPx = tapHitRadiusPx,
+                            )
+                            selectedXemaStation = hit
+                        }
+                    }
                     .pointerInput(baseTileSizePx) {
                         detectTransformGestures { centroid, pan, zoomChange, _ ->
                             isLayerMenuOpen = false
@@ -602,6 +690,55 @@ fun InteractiveRadarSheet(
                     Spacer(modifier = Modifier.width(10.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // XEMA live station overlay toggle button
+                        if (xemaMapRepository != null) {
+                            val xemaOn = xemaMode != XemaMapDisplayMode.OFF
+                            Row(
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (xemaOn) Color(0xFF34C759).copy(alpha = 0.28f) else RadarGlassBg,
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (xemaOn) Color(0xFF5AE880) else RadarGlassBorder,
+                                        CircleShape,
+                                    )
+                                    .clickable {
+                                        isLayerMenuOpen = false
+                                        if (xemaOn) {
+                                            xemaMode = XemaMapDisplayMode.OFF
+                                            selectedXemaStation = null
+                                        } else {
+                                            xemaMode = when (activeLayer) {
+                                                WeatherMapLayer.TEMPERATURE -> XemaMapDisplayMode.TEMPERATURE
+                                                WeatherMapLayer.WIND -> XemaMapDisplayMode.WIND
+                                                else -> XemaMapDisplayMode.DOTS
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sensors,
+                                    contentDescription = "Estacions XEMA",
+                                    tint = if (xemaOn) Color(0xFF5AE880) else Color.White.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "XEMA",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = Color.White,
+                                )
+                            }
+                        }
+
                         // Recenter icon pill
                         Box(
                             modifier = Modifier
@@ -701,6 +838,22 @@ fun InteractiveRadarSheet(
                             },
                         )
                     }
+                }
+
+                // XEMA display mode selector bar when live stations overlay is active
+                AnimatedVisibility(
+                    visible = xemaMode != XemaMapDisplayMode.OFF && !isLayerMenuOpen,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(120)),
+                ) {
+                    XemaModeChipBar(
+                        activeMode = xemaMode,
+                        isLoading = isXemaLoading,
+                        stationCount = xemaStations.size,
+                        onSelectMode = { chosen -> xemaMode = chosen },
+                        onRefresh = { xemaRefreshNonce++ },
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
 
                 // Subtle non-blocking loading chip when fetching 6×6 spatial grid
@@ -855,8 +1008,21 @@ fun InteractiveRadarSheet(
                 }
             }
 
-            // Bottom floating glass timeline + dynamic layer legend panel
-            Column(
+            // Bottom floating glass timeline + dynamic layer legend panel (or selected XEMA station card)
+            val currentSelectedXema = selectedXemaStation
+            if (currentSelectedXema != null) {
+                XemaStationDetailCard(
+                    entry = currentSelectedXema,
+                    history = selectedStationHistory,
+                    isLoadingHistory = isHistoryLoading,
+                    windUnit = windUnit,
+                    onDismiss = { selectedXemaStation = null },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            } else Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
@@ -864,10 +1030,11 @@ fun InteractiveRadarSheet(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = if (activeLayer == WeatherMapLayer.PRECIPITATION) {
-                        "Esri · RainViewer · Open-Meteo"
-                    } else {
-                        "Esri · Open-Meteo"
+                    text = buildString {
+                        append("Esri")
+                        if (activeLayer == WeatherMapLayer.PRECIPITATION) append(" · RainViewer")
+                        append(" · Open-Meteo")
+                        if (xemaMode != XemaMapDisplayMode.OFF) append(" · Meteocat XEMA")
                     },
                     color = Color.White.copy(alpha = 0.58f),
                     fontSize = 10.sp,
@@ -1273,6 +1440,10 @@ private fun MultiLayerMapCanvas(
     packedGridTexture: PackedGridTexture?,
     temperaturePills: List<GridTemperaturePill>,
     cityTempOverlay: Float?,
+    xemaStations: List<XemaMapStation> = emptyList(),
+    xemaMode: XemaMapDisplayMode = XemaMapDisplayMode.OFF,
+    selectedXemaCode: String? = null,
+    windUnit: WindUnit = WindUnit.KMH,
     baseTileSizeDp: Float,
     paddingTiles: Int,
     animateWindStreamlines: Boolean,
@@ -1457,6 +1628,7 @@ private fun MultiLayerMapCanvas(
     val pillRect = remember { RectF() }
     val drawnPillX = remember { FloatArray(32) }
     val drawnPillY = remember { FloatArray(32) }
+    val xemaPaints = remember(pillTypeface) { XemaCanvasPaints(pillTypeface) }
 
     val baseColorFilter = remember(basemapStyle) { BasemapColorFilters.forStyle(basemapStyle) }
 
@@ -1589,7 +1761,10 @@ private fun MultiLayerMapCanvas(
             canvasHeightPx = size.height,
         )
 
-        if (activeLayer == WeatherMapLayer.TEMPERATURE && temperaturePills.isNotEmpty()) {
+        if (activeLayer == WeatherMapLayer.TEMPERATURE &&
+            temperaturePills.isNotEmpty() &&
+            xemaMode != XemaMapDisplayMode.TEMPERATURE
+        ) {
             val minPinClearancePx = 44.dp.toPx()
             val minPillSpacingPx = 56.dp.toPx()
             val edgeMarginPx = 28.dp.toPx()
@@ -1638,6 +1813,20 @@ private fun MultiLayerMapCanvas(
                     rectF = pillRect,
                 )
             }
+        }
+
+        // LAYER 4A+: Live Meteocat XEMA stations overlay
+        if (xemaMode != XemaMapDisplayMode.OFF && xemaStations.isNotEmpty()) {
+            drawXemaStationsLayer(
+                stations = xemaStations,
+                mode = xemaMode,
+                selectedCode = selectedXemaCode,
+                viewport = currentViewport,
+                canvasWidthPx = size.width,
+                canvasHeightPx = size.height,
+                windUnit = windUnit,
+                paints = xemaPaints,
+            )
         }
 
         // LAYER 4B: Active City Location Pin (or highlighted temperature badge on TEMPERATURE layer)

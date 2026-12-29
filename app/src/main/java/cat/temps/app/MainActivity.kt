@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import cat.temps.app.data.repository.XemaMapRepository
 import cat.temps.app.domain.repository.MapGridRepository
 import cat.temps.app.ui.screens.CityListScreen
 import cat.temps.app.ui.screens.WeatherPagerScreen
@@ -54,6 +55,7 @@ class MainActivity : ComponentActivity() {
                 TempsAppRoot(
                     viewModel = weatherViewModel,
                     mapGridRepository = appContainer.mapGridRepository,
+                    xemaMapRepository = appContainer.xemaMapRepository,
                 )
             }
         }
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
 private fun TempsAppRoot(
     viewModel: WeatherViewModel,
     mapGridRepository: MapGridRepository,
+    xemaMapRepository: XemaMapRepository,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val navController = rememberNavController()
@@ -125,6 +128,7 @@ private fun TempsAppRoot(
                 uiState = uiState,
                 viewModel = viewModel,
                 mapGridRepository = mapGridRepository,
+                xemaMapRepository = xemaMapRepository,
                 onNavigateToCityList = {
                     navController.navigate(ROUTE_CITIES) {
                         launchSingleTop = true

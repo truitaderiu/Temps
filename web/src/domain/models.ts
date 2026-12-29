@@ -196,6 +196,56 @@ export interface XemaMatch {
   observation: XemaObservation;
 }
 
+export type XemaMapDisplayMode =
+  | 'OFF'
+  | 'DOTS'
+  | 'TEMPERATURE'
+  | 'PRECIPITATION'
+  | 'WIND'
+  | 'HUMIDITY'
+  | 'SNOW';
+
+export interface XemaMapObservation {
+  observationEpochSeconds: number;
+  temperatureC: number | null;
+  tempMax30mC: number | null;
+  tempMin30mC: number | null;
+  humidityPercent: number | null;
+  precipitationMm: number | null;
+  precipMax1MinMm: number | null;
+  windSpeedKmh: number | null;
+  windGustsKmh: number | null;
+  windDirectionDeg: number | null;
+  windMastMeters: number | null;
+  stationPressureQfeHpa: number | null;
+  seaLevelPressureQnhHpa: number | null;
+  solarIrradianceWm2: number | null;
+  snowDepthCm: number | null;
+}
+
+export interface XemaMapStation {
+  station: XemaStation;
+  observation: XemaMapObservation;
+}
+
+export interface XemaHistoryPoint {
+  epochSeconds: number;
+  temperatureC: number | null;
+  humidityPercent: number | null;
+  precipitationMm: number | null;
+  windSpeedKmh: number | null;
+  windGustsKmh: number | null;
+}
+
+export interface XemaStationHistory {
+  stationCode: string;
+  points: XemaHistoryPoint[];
+  tempMinC: number | null;
+  tempMaxC: number | null;
+  totalPrecipMm: number;
+  maxGustKmh: number | null;
+}
+
 export interface XemaTelemetry {
   stationCode: string;
   stationName: string;

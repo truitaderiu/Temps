@@ -76,6 +76,7 @@ import cat.temps.app.domain.model.SavedCity
 import cat.temps.app.domain.model.WeatherBundle
 import cat.temps.app.domain.model.WeatherMapLayer
 import cat.temps.app.domain.model.WindUnit
+import cat.temps.app.data.repository.XemaMapRepository
 import cat.temps.app.domain.repository.MapGridRepository
 import cat.temps.app.ui.components.BentoGridSection
 import cat.temps.app.ui.components.DailyForecastCard
@@ -109,6 +110,7 @@ fun WeatherPagerScreen(
     mapGridRepository: MapGridRepository,
     onNavigateToCityList: () -> Unit,
     modifier: Modifier = Modifier,
+    xemaMapRepository: XemaMapRepository? = null,
 ) {
     val cities = uiState.savedCities
     val pagerState = rememberPagerState(
@@ -294,6 +296,7 @@ fun WeatherPagerScreen(
                     longitude = targetCity.longitude,
                     radarTimeline = uiState.radarTimeline,
                     mapGridRepository = mapGridRepository,
+                    xemaMapRepository = xemaMapRepository,
                     windUnit = uiState.settings.windUnit,
                     initialLayer = request.initialLayer,
                     isLoading = uiState.isRadarLoading,
