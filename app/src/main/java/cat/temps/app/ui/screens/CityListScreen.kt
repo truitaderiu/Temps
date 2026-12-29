@@ -55,7 +55,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -91,6 +90,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -344,13 +344,14 @@ fun CityListScreen(
                     }
 
                     Box {
-                        IconButton(
-                            onClick = { menuExpanded = true },
+                        Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.11f))
-                                .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                                .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                                .clickable(role = Role.Button) { menuExpanded = true },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreHoriz,
@@ -1091,9 +1092,12 @@ private fun AppleSearchBar(
 
         if (query.isNotEmpty()) {
             Spacer(modifier = Modifier.width(6.dp))
-            IconButton(
-                onClick = onClear,
-                modifier = Modifier.size(26.dp),
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClear),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,

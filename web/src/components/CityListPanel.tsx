@@ -69,19 +69,45 @@ export const CityListPanel: React.FC<{
   const [isSearching, setIsSearching] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [liveCities, setLiveCities] = useState<SavedCity[]>(cities);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
   const [undoState, setUndoState] = useState<{ city: SavedCity; previousOrderedIds: string[] } | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const undoTimerRef = useRef<number | undefined>(undefined);
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const suppressClickRef = useRef(false);
+  const dragSessionRef = useRef<{
+    id: string;
+    pointerId: number;
+    pointerType: string;
+    startClientY: number;
+    anchorY: number;
+    currentOffsetY: number;
+    activated: boolean;
+    liveOrder: SavedCity[];
+    longPressTimer: number | undefined;
+  } | null>(null);
 
-  const savedIds = new Set(cities.map((c) => c.id));
-  const regularCities = cities.filter((c) => !c.isCurrentLocation);
-  const hasDeletableCities = cities.length > 1 && regularCities.length > 0;
+  const onReorderCitiesRef = useRef(onReorderCities);
+  onReorderCitiesRef.current = onReorderCities;
+
+  useEffect(() => {
+    if (!draggingId) {
+      setLiveCities(cities);
+    }
+  }, [cities, draggingId]);
+
+  const savedIds = new Set(liveCities.map((c) => c.id));
+  const regularCities = liveCities.filter((c) => !c.isCurrentLocation);
+  const hasDeletableCities = liveCities.length > 1 && regularCities.length > 0;
 
   useEffect(() => {
     return () => {
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      if (dragSessionRef.current?.longPressTimer) {
+        window.clearTimeout(dragSessionRef.current.longPressTimer);
+      }
     };
   }, []);
 
@@ -115,24 +141,178 @@ export const CityListPanel: React.FC<{
     onReorderCities(copy);
   };
 
-  const handleDropOnCity = (targetId: string) => {
-    if (!draggedId || draggedId === targetId) {
-      setDraggedId(null);
-      setDragOverId(null);
-      return;
+  const startPointerDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    cityId: string,
+    immediate: boolean,
+  ) => {
+    if (!immediate) {
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
+      if ((e.target as HTMLElement).closest('button, .city-drag-handle')) return;
+    } else {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
     }
-    const ids = regularCities.map((c) => c.id);
-    const fromIdx = ids.indexOf(draggedId);
-    const toIdx = ids.indexOf(targetId);
-    if (fromIdx >= 0 && toIdx >= 0) {
-      const copy = [...ids];
-      const [item] = copy.splice(fromIdx, 1);
-      copy.splice(toIdx, 0, item);
-      onReorderCities(copy);
+
+    if (dragSessionRef.current?.longPressTimer) {
+      window.clearTimeout(dragSessionRef.current.longPressTimer);
     }
-    setDraggedId(null);
-    setDragOverId(null);
+
+    const session = {
+      id: cityId,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startClientY: e.clientY,
+      anchorY: e.clientY,
+      currentOffsetY: 0,
+      activated: immediate,
+      liveOrder: [...liveCities],
+      longPressTimer: undefined as number | undefined,
+    };
+    dragSessionRef.current = session;
+
+    if (immediate) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if unsupported
+      }
+      setDraggingId(cityId);
+      setDragOffsetY(0);
+    } else if (e.pointerType === 'touch') {
+      session.longPressTimer = window.setTimeout(() => {
+        const active = dragSessionRef.current;
+        if (!active || active.id !== cityId || active.activated) return;
+        active.activated = true;
+        active.anchorY = active.startClientY;
+        active.currentOffsetY = 0;
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(12);
+        }
+        setDraggingId(cityId);
+        setDragOffsetY(0);
+      }, 320);
+    }
   };
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+
+      if (!session.activated) {
+        const movedY = Math.abs(e.clientY - session.startClientY);
+        if (session.pointerType === 'touch') {
+          if (movedY > 8) {
+            if (session.longPressTimer) window.clearTimeout(session.longPressTimer);
+            dragSessionRef.current = null;
+          }
+          return;
+        }
+        if (movedY > 6) {
+          session.activated = true;
+          session.anchorY = e.clientY;
+          session.currentOffsetY = 0;
+          setDraggingId(session.id);
+          setDragOffsetY(0);
+        } else {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      let offsetY = e.clientY - session.anchorY;
+      const order = session.liveOrder;
+      let idx = order.findIndex((c) => c.id === session.id);
+      if (idx < 0) return;
+
+      const dragEl = rowRefs.current.get(session.id);
+      if (dragEl) {
+        const dragRect = dragEl.getBoundingClientRect();
+        const baseCenter = dragRect.top + dragRect.height / 2 - session.currentOffsetY;
+        const liveCenter = baseCenter + offsetY;
+        const firstMovableIdx = order[0]?.isCurrentLocation ? 1 : 0;
+        let swapped = false;
+
+        if (idx < order.length - 1) {
+          const nextCity = order[idx + 1];
+          const nextEl = rowRefs.current.get(nextCity.id);
+          if (nextEl && !nextCity.isCurrentLocation) {
+            const nextRect = nextEl.getBoundingClientRect();
+            const nextCenter = nextRect.top + nextRect.height / 2;
+            if (liveCenter > nextCenter) {
+              const delta = nextCenter - baseCenter;
+              const copy = [...order];
+              const [item] = copy.splice(idx, 1);
+              copy.splice(idx + 1, 0, item);
+              session.liveOrder = copy;
+              session.anchorY += delta;
+              offsetY = e.clientY - session.anchorY;
+              idx += 1;
+              swapped = true;
+            }
+          }
+        }
+
+        if (!swapped && idx > firstMovableIdx) {
+          const prevCity = order[idx - 1];
+          const prevEl = rowRefs.current.get(prevCity.id);
+          if (prevEl && !prevCity.isCurrentLocation) {
+            const prevRect = prevEl.getBoundingClientRect();
+            const prevCenter = prevRect.top + prevRect.height / 2;
+            if (liveCenter < prevCenter) {
+              const delta = prevCenter - baseCenter;
+              const copy = [...order];
+              const [item] = copy.splice(idx, 1);
+              copy.splice(idx - 1, 0, item);
+              session.liveOrder = copy;
+              session.anchorY += delta;
+              offsetY = e.clientY - session.anchorY;
+              idx -= 1;
+              swapped = true;
+            }
+          }
+        }
+
+        if (swapped) {
+          setLiveCities(session.liveOrder);
+        }
+      }
+
+      session.currentOffsetY = offsetY;
+      setDragOffsetY(offsetY);
+    };
+
+    const finishPointerDrag = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      if (session.longPressTimer) window.clearTimeout(session.longPressTimer);
+      dragSessionRef.current = null;
+
+      if (session.activated) {
+        const orderedIds = session.liveOrder
+          .filter((c) => !c.isCurrentLocation)
+          .map((c) => c.id);
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 80);
+        setDraggingId(null);
+        setDragOffsetY(0);
+        onReorderCitiesRef.current(orderedIds);
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', finishPointerDrag);
+    window.addEventListener('pointercancel', finishPointerDrag);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishPointerDrag);
+      window.removeEventListener('pointercancel', finishPointerDrag);
+    };
+  }, []);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -550,13 +730,13 @@ export const CityListPanel: React.FC<{
                 Arrossega una ubicació o fes servir ↑/↓ per reordenar
               </div>
             )}
-            {cities.map((city) => {
+            {liveCities.map((city) => {
               const bundle = weatherByCityId[city.id];
               const isSelected = city.id === activeCityId;
-              const canDelete = !city.isCurrentLocation && cities.length > 1;
+              const canDelete = !city.isCurrentLocation && liveCities.length > 1;
               const canReorder = !city.isCurrentLocation && regularCities.length > 1;
               const regularIdx = regularCities.findIndex((c) => c.id === city.id);
-              const isDragTarget = dragOverId === city.id && draggedId !== city.id;
+              const isDraggingThis = draggingId === city.id;
               const info = bundle ? mapWmoWeather(bundle.current.conditionWmoCode, bundle.current.isDay) : null;
               const elev = bundle
                 ? computeSolarElevationNormalized(
@@ -572,33 +752,28 @@ export const CityListPanel: React.FC<{
               return (
                 <div
                   key={city.id}
-                  className={`city-card-wrapper${isDragTarget ? ' city-card-drag-over' : ''}`}
-                  draggable={canReorder}
-                  onDragStart={(e) => {
-                    if (!canReorder) return;
-                    setDraggedId(city.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', city.id);
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(city.id, el);
+                    else rowRefs.current.delete(city.id);
                   }}
-                  onDragOver={(e) => {
-                    if (!canReorder || !draggedId || draggedId === city.id) return;
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (dragOverId !== city.id) setDragOverId(city.id);
+                  className={`city-card-wrapper${isDraggingThis ? ' city-card-dragging' : ''}`}
+                  onPointerDown={(e) => {
+                    if (canReorder) startPointerDrag(e, city.id, false);
                   }}
-                  onDragLeave={() => {
-                    if (dragOverId === city.id) setDragOverId(null);
+                  onClickCapture={(e) => {
+                    if (suppressClickRef.current) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
                   }}
-                  onDrop={(e) => {
-                    if (!canReorder) return;
-                    e.preventDefault();
-                    handleDropOnCity(city.id);
-                  }}
-                  onDragEnd={() => {
-                    setDraggedId(null);
-                    setDragOverId(null);
-                  }}
-                  style={{ opacity: draggedId === city.id ? 0.55 : 1 }}
+                  style={
+                    isDraggingThis
+                      ? {
+                          transform: `translateY(${dragOffsetY}px) scale(1.02)`,
+                          zIndex: 20,
+                        }
+                      : undefined
+                  }
                 >
                   {isEditing && canDelete && (
                     <button
@@ -636,11 +811,14 @@ export const CityListPanel: React.FC<{
                       minHeight: isSidebar ? 94 : 110,
                       borderRadius: 18,
                       background: bg,
-                      border: isSelected
-                        ? '1.5px solid rgba(255,255,255,0.68)'
-                        : '0.5px solid rgba(255,255,255,0.14)',
+                      border: isDraggingThis
+                        ? '1.5px solid rgba(255,255,255,0.48)'
+                        : isSelected
+                          ? '1.5px solid rgba(255,255,255,0.68)'
+                          : '0.5px solid rgba(255,255,255,0.14)',
+                      boxShadow: isDraggingThis ? '0 16px 36px rgba(0,0,0,0.48)' : undefined,
                       padding: isSidebar ? '12px 14px' : '14px 16px',
-                      cursor: isEditing ? (canReorder ? 'grab' : 'default') : 'pointer',
+                      cursor: isDraggingThis ? 'grabbing' : isEditing ? (canReorder ? 'grab' : 'default') : 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
@@ -709,7 +887,13 @@ export const CityListPanel: React.FC<{
                       >
                         <ChevronUp size={15} />
                       </button>
-                      <GripVertical size={14} style={{ opacity: 0.45 }} />
+                      <span
+                        className="city-drag-handle"
+                        aria-label={`Arrossega ${city.name}`}
+                        onPointerDown={(e) => startPointerDrag(e, city.id, true)}
+                      >
+                        <GripVertical size={15} />
+                      </span>
                       <button
                         type="button"
                         className="city-reorder-btn"
