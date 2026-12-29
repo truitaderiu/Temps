@@ -1,14 +1,14 @@
 {
-  "tag_name": "v1.1.1",
-  "name": "Temps v1.1.1 (prova OTA)",
-  "body": "Versió de prova per verificar la descàrrega i instal·lació automàtica sense USB des de la pròpia app.\n\n- Correcció d'altituds XEMA (×10)\n- Comprovació dual (GitHub Releases + GitHub Pages)",
+  "tag_name": "v1.1.2",
+  "name": "Temps v1.1.2",
+  "body": "Correccions d'interfície a la versió Android:\n\n- Corregits els botons de tancament (×) retallats als menús d'Actualització, XEMA i fulls de detall\n- Millorat el centrat i l'àrea tàctil dels botons circulars petits (menú, esborrar cerca i fletxes del calendari lunar)",
   "draft": false,
   "prerelease": false,
   "html_url": "https://truitaderiu.github.io/Temps/",
   "assets": [
     {
-      "name": "Temps-v1.1.1.apk",
-      "browser_download_url": "https://truitaderiu.github.io/Temps/updates/Temps-v1.1.1.apk",
+      "name": "Temps-v1.1.2.apk",
+      "browser_download_url": "https://truitaderiu.github.io/Temps/updates/Temps-v1.1.2.apk",
       "size": 6868985,
       "content_type": "application/vnd.android.package-archive"
     }
