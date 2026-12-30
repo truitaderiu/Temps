@@ -1,14 +1,14 @@
 {
-  "tag_name": "v1.2.0",
-  "name": "Temps v1.2.0",
-  "body": "Estacions Meteocat XEMA integrades al mapa interactiu!\n\n- Botó XEMA al mapa de precipitació/radar, temperatura, vent i qualitat de l'aire\n- 6 modes de visualització: Punts, Temp., Pluja (30 min), Vent (amb fletxa de direcció), Humitat i Neu\n- Anti-solapament intel·ligent segons el zoom i 1 sola petició bulk per a les 188 estacions\n- Targeta completa en tocar qualsevol estació: totes les variables (Tx/Tn, PPTx1min, torre 2/6/10 m, ratxa, pressió QNH/QFE, irradiància solar i neu) + gràfica de les últimes 24 h",
+  "tag_name": "v1.2.1",
+  "name": "Temps v1.2.1",
+  "body": "Millores al mapa de radar i selecció d'estacions XEMA de muntanya:\n\n- El mapa s'obre en pausa sobre l'última lectura real del radar («Ara») i només reprodueix l'animació en prémer Play\n- A valls d'alta muntanya sense estació XEMA compatible en altitud (±300 m), es mostra l'estació més propera de la mateixa vall (p. ex. Taüll → Boí en lloc de Lac Redon)",
   "draft": false,
   "prerelease": false,
   "html_url": "https://truitaderiu.github.io/Temps/",
   "assets": [
     {
-      "name": "Temps-v1.2.0.apk",
-      "browser_download_url": "https://truitaderiu.github.io/Temps/updates/Temps-v1.2.0.apk",
+      "name": "Temps-v1.2.1.apk",
+      "browser_download_url": "https://truitaderiu.github.io/Temps/updates/Temps-v1.2.1.apk",
       "size": 6918649,
       "content_type": "application/vnd.android.package-archive"
     }
