@@ -449,13 +449,11 @@ fun InteractiveRadarSheet(
 
     var stepIndex by remember(activeLayer) { mutableIntStateOf(defaultStepIndex) }
     var hasUserScrubbed by remember(activeLayer) { mutableStateOf(false) }
-    var isPlaying by remember(activeLayer) {
-        mutableStateOf(activeLayer == WeatherMapLayer.PRECIPITATION)
-    }
+    var isPlaying by remember(activeLayer) { mutableStateOf(false) }
 
     // Keep stepIndex synced to default anchor until user manually scrubs (e.g. when grid arrives asynchronously)
     LaunchedEffect(defaultStepIndex, timelineSteps.size) {
-        if (!hasUserScrubbed && timelineSteps.isNotEmpty()) {
+        if (!hasUserScrubbed && !isPlaying && timelineSteps.isNotEmpty()) {
             stepIndex = defaultStepIndex.coerceIn(0, timelineSteps.lastIndex)
         } else if (timelineSteps.isNotEmpty()) {
             stepIndex = stepIndex.coerceIn(0, timelineSteps.lastIndex)
@@ -1069,7 +1067,11 @@ fun InteractiveRadarSheet(
                                     else Color.White.copy(alpha = 0.06f),
                                 )
                                 .border(1.dp, RadarGlassBorder, CircleShape)
-                                .clickable(enabled = canPlay) { isPlaying = !isPlaying },
+                                .clickable(enabled = canPlay) {
+                                    val nextPlaying = !isPlaying
+                                    if (nextPlaying) hasUserScrubbed = true
+                                    isPlaying = nextPlaying
+                                },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(

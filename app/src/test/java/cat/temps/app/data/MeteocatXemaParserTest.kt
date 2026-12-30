@@ -189,6 +189,44 @@ class MeteocatXemaParserTest {
     }
 
     @Test
+    fun findNearestStation_fallsBackToHorizontallyNearestWhenNoStationIsAltitudeCompatible() {
+        // Real Taüll coordinates (1514 m elevation from Open-Meteo DEM)
+        val taullLat = 42.52029
+        val taullLon = 0.84745
+
+        val stations = listOf(
+            // Boí (Z2): 6.74 km horizontally, 2537 m (+1023 m delta)
+            cat.temps.app.data.remote.XemaStation(
+                code = "Z2",
+                name = "Boí (2.537 m)",
+                municipality = "La Vall de Boí",
+                latitude = 42.46603,
+                longitude = 0.88403,
+                altitudeMeters = 2537,
+            ),
+            // Lac Redon (VS): 14.28 km horizontally, 2245 m (+731 m delta)
+            cat.temps.app.data.remote.XemaStation(
+                code = "VS",
+                name = "Lac Redon (2.245 m)",
+                municipality = "Vielha e Mijaran",
+                latitude = 42.63836,
+                longitude = 0.7789,
+                altitudeMeters = 2245,
+            ),
+        )
+
+        val match = XemaParser.findNearestStation(
+            latitude = taullLat,
+            longitude = taullLon,
+            stations = stations,
+            locationElevationMeters = 1514,
+        )
+        assertNotNull(match)
+        assertEquals("Z2", match!!.first.code)
+        assertTrue(match.second in 6.0..7.5)
+    }
+
+    @Test
     fun parseActiveStations_normalizesSocrata10xScaledAltitudesAndFixesPradesSelection() {
         val rawJson = """
             [

@@ -145,6 +145,7 @@ export async function reverseGeocode(lat: number, lon: number): Promise<{
 
 // --- Meteocat XEMA ---
 export const MAX_VALID_CATALONIA_ALTITUDE_METERS = 3200;
+const MAX_XEMA_ELEVATION_DIFF_METERS = 300;
 const MAX_SCALED_10X_ALTITUDE_METERS = 32000;
 const SCALED_10X_MULTIPLE_OF_TEN_RATIO = 0.8;
 const NAMED_ALTITUDE_REGEX = /\((\d+)\.(\d{3})\s*m\)/;
@@ -311,24 +312,44 @@ export async function fetchNearestXemaMatch(
   const stations = await getActiveXemaStations();
   if (stations.length === 0) return null;
 
-  let best: XemaStation | null = null;
-  let bestHoriz = Infinity;
-  let bestEff = Infinity;
-
+  const candidates: Array<{ station: XemaStation; horiz: number }> = [];
   for (const st of stations) {
     const horiz = haversineKm(lat, lon, st.latitude, st.longitude);
-    if (horiz > 15.0) continue;
-    const eff =
-      locationElevationMeters !== null
-        ? horiz + (Math.abs(st.altitudeMeters - locationElevationMeters) / 100) * 4.0
-        : horiz;
-    if (eff < bestEff || (eff === bestEff && horiz < bestHoriz)) {
-      bestEff = eff;
-      bestHoriz = horiz;
-      best = st;
+    if (horiz <= 15.0) {
+      candidates.push({ station: st, horiz });
     }
   }
-  if (!best) return null;
+  if (candidates.length === 0) return null;
+
+  let chosen: { station: XemaStation; horiz: number };
+  if (locationElevationMeters === null) {
+    chosen = candidates.reduce((a, b) => (b.horiz < a.horiz ? b : a));
+  } else {
+    const compatible = candidates.filter(
+      (c) => Math.abs(c.station.altitudeMeters - locationElevationMeters) <= MAX_XEMA_ELEVATION_DIFF_METERS,
+    );
+    if (compatible.length > 0) {
+      chosen = compatible.reduce((a, b) => {
+        const effA = a.horiz + (Math.abs(a.station.altitudeMeters - locationElevationMeters) / 100) * 4.0;
+        const effB = b.horiz + (Math.abs(b.station.altitudeMeters - locationElevationMeters) / 100) * 4.0;
+        if (effB < effA) return b;
+        if (effB === effA && b.horiz < a.horiz) return b;
+        return a;
+      });
+    } else {
+      chosen = candidates.reduce((a, b) => {
+        if (b.horiz < a.horiz) return b;
+        if (b.horiz === a.horiz) {
+          const dA = Math.abs(a.station.altitudeMeters - locationElevationMeters);
+          const dB = Math.abs(b.station.altitudeMeters - locationElevationMeters);
+          if (dB < dA) return b;
+        }
+        return a;
+      });
+    }
+  }
+  const best = chosen.station;
+  const bestHoriz = chosen.horiz;
 
   const queryWindow = async (hoursBack: number): Promise<XemaObservation | null> => {
     const since = new Date(Date.now() - hoursBack * 3600 * 1000).toISOString().slice(0, 23);

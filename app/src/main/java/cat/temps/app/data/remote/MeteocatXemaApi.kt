@@ -390,9 +390,15 @@ object XemaParser {
     /**
      * Finds the best active XEMA station within [maxDistanceKm] horizontally.
      *
-     * When [locationElevationMeters] is provided, candidates within [maxDistanceKm] are ranked
-     * by [effectiveMountainDistanceKm]. The returned pair always holds the station and its true
-     * horizontal distance in kilometers.
+     * When [locationElevationMeters] is provided:
+     * 1. If one or more candidates within [maxDistanceKm] are altitude-compatible
+     *    (`|Δalt| <= MAX_XEMA_ELEVATION_DIFF_METERS`), they are ranked by
+     *    [effectiveMountainDistanceKm] so a valley station beats a closer mountaintop.
+     * 2. If NO candidate is altitude-compatible (e.g. high mountain valleys where XEMA is
+     *    informational only), fall back to the horizontally nearest candidate (tie-broken by
+     *    smallest altitude difference) so the same valley's station is shown.
+     *
+     * The returned pair always holds the station and its true horizontal distance in kilometers.
      */
     fun findNearestStation(
         latitude: Double,
@@ -401,34 +407,46 @@ object XemaParser {
         maxDistanceKm: Double = MeteocatXemaApi.DEFAULT_MAX_DISTANCE_KM,
         locationElevationMeters: Int? = null,
     ): Pair<XemaStation, Double>? {
-        var bestStation: XemaStation? = null
-        var bestHorizontalDistance = Double.MAX_VALUE
-        var bestEffectiveDistance = Double.MAX_VALUE
-
-        for (station in stations) {
+        val candidates = stations.mapNotNull { station ->
             val horizontalDistance = haversineDistanceKm(
                 lat1 = latitude,
                 lon1 = longitude,
                 lat2 = station.latitude,
                 lon2 = station.longitude,
             )
-            if (horizontalDistance > maxDistanceKm) continue
-
-            val effectiveDistance = effectiveMountainDistanceKm(
-                horizontalKm = horizontalDistance,
-                stationAltitudeMeters = station.altitudeMeters,
-                locationElevationMeters = locationElevationMeters,
-            )
-            if (effectiveDistance < bestEffectiveDistance ||
-                (effectiveDistance == bestEffectiveDistance && horizontalDistance < bestHorizontalDistance)
-            ) {
-                bestEffectiveDistance = effectiveDistance
-                bestHorizontalDistance = horizontalDistance
-                bestStation = station
+            if (horizontalDistance <= maxDistanceKm) {
+                station to horizontalDistance
+            } else {
+                null
             }
         }
+        if (candidates.isEmpty()) return null
+        if (locationElevationMeters == null) {
+            return candidates.minByOrNull { it.second }
+        }
 
-        return bestStation?.let { it to bestHorizontalDistance }
+        val compatible = candidates.filter { (station, _) ->
+            abs(station.altitudeMeters - locationElevationMeters) <=
+                MeteocatXemaApi.MAX_XEMA_ELEVATION_DIFF_METERS
+        }
+        if (compatible.isNotEmpty()) {
+            return compatible.minWithOrNull(
+                compareBy<Pair<XemaStation, Double>> { (station, horiz) ->
+                    effectiveMountainDistanceKm(
+                        horizontalKm = horiz,
+                        stationAltitudeMeters = station.altitudeMeters,
+                        locationElevationMeters = locationElevationMeters,
+                    )
+                }.thenBy { it.second },
+            )
+        }
+
+        return candidates.minWithOrNull(
+            compareBy<Pair<XemaStation, Double>> { it.second }
+                .thenBy { (station, _) ->
+                    abs(station.altitudeMeters - locationElevationMeters)
+                },
+        )
     }
 
     /**

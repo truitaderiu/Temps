@@ -740,7 +740,7 @@ export const InteractiveRadarModal: React.FC<{
   const [layerMenuOpen, setLayerMenuOpen] = useState(false);
   const [center, setCenter] = useState({ lat: latitude, lon: longitude });
   const [zoom, setZoom] = useState(7.5);
-  const [isPlaying, setIsPlaying] = useState(initialLayer === 'PRECIPITATION');
+  const [isPlaying, setIsPlaying] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [hasScrubbed, setHasScrubbed] = useState(false);
   const [gridsByLayer, setGridsByLayer] = useState<Partial<Record<WeatherMapLayer, SpatialGridData>>>({});
@@ -899,14 +899,15 @@ export const InteractiveRadarModal: React.FC<{
 
   useEffect(() => {
     setHasScrubbed(false);
+    setIsPlaying(false);
     setStepIdx(defaultAnchorIdx);
   }, [layer]);
 
   useEffect(() => {
-    if (!hasScrubbed && timelineSteps.length > 0) {
+    if (!hasScrubbed && !isPlaying && timelineSteps.length > 0) {
       setStepIdx(Math.min(defaultAnchorIdx, timelineSteps.length - 1));
     }
-  }, [defaultAnchorIdx, timelineSteps.length, hasScrubbed]);
+  }, [defaultAnchorIdx, timelineSteps.length, hasScrubbed, isPlaying]);
 
   // Playback loop
   useEffect(() => {
@@ -1466,7 +1467,13 @@ export const InteractiveRadarModal: React.FC<{
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <button
                 type="button"
-                onClick={() => setIsPlaying((p) => !p)}
+                onClick={() => {
+                  setIsPlaying((p) => {
+                    const next = !p;
+                    if (next) setHasScrubbed(true);
+                    return next;
+                  });
+                }}
                 style={{
                   width: 36,
                   height: 36,
